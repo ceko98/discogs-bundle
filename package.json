@@ -1,0 +1,46 @@
+{
+  "name": "spotify-discogs",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n vite,worker -c cyan,magenta \"npm:dev:vite\" \"npm:dev:worker\"",
+    "dev:vite": "vite",
+    "dev:worker": "wrangler dev",
+    "certs": "mkdir -p certs && openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes -keyout certs/spotify-discogs-key.pem -out certs/spotify-discogs.pem -subj '/CN=spotify-discogs' -addext 'subjectAltName=DNS:spotify-discogs,IP:127.0.0.1'",
+    "certs:trusted": "mkdir -p certs && mkcert -cert-file certs/spotify-discogs.pem -key-file certs/spotify-discogs-key.pem spotify-discogs",
+    "collector": "tsx collector/src/server.ts",
+    "collector:login": "tsx collector/src/login.ts",
+    "collector:dump": "tsx collector/src/dump.ts",
+    "db:init": "wrangler d1 execute crate --local --file=worker/db/schema.sql",
+    "db:query": "wrangler d1 execute crate --local --command",
+    "build": "tsc -b && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.62.0",
+    "hono": "^4.6.14",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260722.1",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^26.1.1",
+    "@types/react": "^18.3.17",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "playwright": "^1.62.0",
+    "tailwindcss": "^4.0.0",
+    "tsx": "^4.23.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^3.2.7",
+    "wrangler": "^4.0.0"
+  }
+}

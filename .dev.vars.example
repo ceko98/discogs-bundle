@@ -1,0 +1,16 @@
+# Copy to .dev.vars (gitignored) and fill in. Loaded automatically by `wrangler dev`.
+#
+# Discogs: https://www.discogs.com/settings/developers -> Create an application
+#   Callback URL must be exactly: https://spotify-discogs:5173/api/discogs/callback
+#   (through Vite, so the session cookie lands on the host the page runs on)
+DISCOGS_CONSUMER_KEY=your_discogs_consumer_key
+DISCOGS_CONSUMER_SECRET=your_discogs_consumer_secret
+
+# Any long random string. Generate one with:
+#   node -e "console.log(crypto.randomUUID()+crypto.randomUUID())"
+SESSION_KEY=replace_me_with_a_long_random_string
+
+# Bearer token for POST /api/listings/ingest. The offer collector
+# (`npm run collector`) reads this same line straight out of .dev.vars, so there is
+# only ever one copy of it.
+INGEST_TOKEN=replace_me_with_another_long_random_string

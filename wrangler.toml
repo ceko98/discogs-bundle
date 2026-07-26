@@ -1,0 +1,27 @@
+name = "crate"
+main = "worker/index.ts"
+compatibility_date = "2026-07-01"
+compatibility_flags = ["nodejs_compat"]
+
+# LOCAL DEV ONLY for now. `database_id` is a placeholder — `wrangler dev` runs D1
+# against a local SQLite file under .wrangler/state and never contacts Cloudflare.
+# Replace with a real id from `wrangler d1 create crate` only when you decide to deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "crate"
+database_id = "local-placeholder-do-not-deploy"
+
+[dev]
+port = 8787
+ip = "127.0.0.1"
+
+[vars]
+# Public, non-secret config. Secrets live in .dev.vars (gitignored).
+DISCOGS_USER_AGENT = "CratePersonal/0.1 +local"
+APP_ORIGIN = "https://spotify-discogs:5173"
+
+# Routed through Vite (which proxies /api to this worker) instead of straight to
+# :8787, so the session cookie is issued on the same host the page runs on —
+# cookies are host-scoped, and one set on 127.0.0.1 is invisible to a page served
+# from spotify-discogs. Must match the Discogs app's callback exactly.
+DISCOGS_CALLBACK_URL = "https://spotify-discogs:5173/api/discogs/callback"

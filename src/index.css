@@ -1,0 +1,17 @@
+@import 'tailwindcss';
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--color-neutral-950);
+  color: var(--color-neutral-100);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Wide tables scroll inside their own container rather than making the whole
+   page scroll sideways. */
+.table-scroll {
+  overflow-x: auto;
+}

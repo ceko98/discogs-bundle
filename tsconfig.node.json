@@ -1,0 +1,23 @@
+{
+  // Node-side code: the collector process and the Vite config.
+  //
+  // Its own project because these need @types/node, while src/ and worker/ are
+  // typed against DOM and @cloudflare/workers-types — merging both global
+  // environments into one program makes each of them wrong.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "types": ["node"]
+  },
+  "include": ["collector", "vite.config.ts"]
+}

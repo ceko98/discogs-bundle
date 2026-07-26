@@ -1,0 +1,139 @@
+import { chromium, type BrowserContext, type Page } from 'playwright'
+import {
+  BROWSER_MODE,
+  DISCOGS_ORIGIN,
+  OFFSCREEN_POSITION,
+  PROFILE_DIR,
+  sellPageUrl,
+  type BrowserMode,
+} from './config'
+
+/**
+ * The one browser.
+ *
+ * Persistent on purpose: the profile carries your Discogs login, which is what
+ * makes marketplace pages readable. Default mode is `hidden` — a genuine browser
+ * whose window sits far off-screen. True headless is rejected by Cloudflare, and
+ * an on-screen window is a popup in your face; off-screen is neither.
+ */
+
+let context: BrowserContext | null = null
+let contextMode: BrowserMode | null = null
+
+function launchArgs(mode: BrowserMode): string[] {
+  const args = ['--disable-blink-features=AutomationControlled']
+  if (mode === 'hidden') {
+    args.push(`--window-position=${OFFSCREEN_POSITION}`, '--window-size=1400,1000')
+  }
+  return args
+}
+
+export async function getContext(mode: BrowserMode = BROWSER_MODE): Promise<BrowserContext> {
+  // A profile cannot be open twice, so switching mode means relaunching.
+  if (context && contextMode !== mode) await closeContext()
+  if (context) return context
+
+  context = await chromium.launchPersistentContext(PROFILE_DIR, {
+    headless: mode === 'headless',
+    viewport: { width: 1400, height: 1000 },
+    args: launchArgs(mode),
+  })
+  contextMode = mode
+  context.on('close', () => {
+    context = null
+    contextMode = null
+  })
+  return context
+}
+
+/** Mode of the live browser, or null when none is running. */
+export function currentMode(): BrowserMode | null {
+  return contextMode
+}
+
+export async function closeContext(): Promise<void> {
+  const current = context
+  context = null
+  contextMode = null
+  await current?.close()
+}
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Cloudflare interstitials and login walls both render as "a page", so detect them. */
+function classify(html: string, url: string): 'ok' | 'challenge' | 'login' {
+  if (/\/users\/login|\/login\?/.test(url)) return 'login'
+  if (/id="challenge-form"|Just a moment|cf-browser-verification/i.test(html)) {
+    return 'challenge'
+  }
+  if (/Enable JavaScript and cookies to continue/i.test(html)) return 'challenge'
+  return 'ok'
+}
+
+export interface PageFetch {
+  html: string
+  url: string
+  status: 'ok' | 'challenge' | 'login'
+}
+
+async function withPage<T>(
+  mode: BrowserMode,
+  fn: (page: Page) => Promise<T>,
+): Promise<T> {
+  const ctx = await getContext(mode)
+  const page = await ctx.newPage()
+  try {
+    return await fn(page)
+  } finally {
+    await page.close()
+  }
+}
+
+/** Load one marketplace page for a release and return its rendered DOM. */
+export function fetchSellPage(
+  releaseId: number,
+  pageNumber: number,
+  mode: BrowserMode = BROWSER_MODE,
+): Promise<PageFetch> {
+  return withPage(mode, async (page) => {
+    const url = sellPageUrl(releaseId, pageNumber)
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    // The listings table is server-rendered, but give a slow render a chance
+    // before deciding the page is empty.
+    await page
+      .waitForSelector('table#pjax_container, table.table_block, .marketplace-item', {
+        timeout: 15_000,
+      })
+      .catch(() => undefined)
+    const html = await page.content()
+    return { html, url: page.url(), status: classify(html, page.url()) }
+  })
+}
+
+/**
+ * Open the Discogs login page and wait until the session cookie exists. The
+ * login itself is yours to perform — nothing here types a password.
+ */
+export async function ensureLogin(timeoutMs = 300_000): Promise<boolean> {
+  // Always visible: you cannot type a password into a window you cannot see.
+  const ctx = await getContext('visible')
+  if (await hasSessionCookie()) return true
+
+  const page = await ctx.newPage()
+  await page.goto(`${DISCOGS_ORIGIN}/login`, { waitUntil: 'domcontentloaded' })
+
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await hasSessionCookie()) return true
+    await sleep(2000)
+  }
+  return false
+}
+
+export async function hasSessionCookie(): Promise<boolean> {
+  if (!context) return false
+  const cookies = await context.cookies(DISCOGS_ORIGIN)
+  return cookies.some((c) => c.name === 'sid' && Boolean(c.value))
+}
