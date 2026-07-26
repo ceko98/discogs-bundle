@@ -1,6 +1,8 @@
 /**
- * Client gateway to the Worker. The browser never talks to Discogs directly —
- * it cannot: no CORS, and signing requires the consumer secret.
+ * Client gateway to the Worker. Discogs itself allows CORS and a plain personal
+ * token needs no signing, so the browser *could* call it directly — the worker
+ * stays in the loop anyway so the token lives only in .dev.vars, never in page
+ * JavaScript, and so the path allowlist keeps limiting blast radius.
  */
 
 export class ApiError extends Error {
@@ -54,12 +56,9 @@ export interface Me {
 
 export const getMe = (): Promise<Me> => request<Me>('/api/me')
 
-export const logout = (): Promise<{ ok: boolean }> =>
-  request('/api/discogs/logout', { method: 'POST' })
-
 export const getHealth = (): Promise<{
   ok: boolean
-  discogsConfigured: boolean
+  tokenConfigured: boolean
   ingestConfigured: boolean
 }> => request('/api/health')
 

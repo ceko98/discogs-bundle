@@ -1,42 +1,22 @@
 import { Hono } from 'hono'
 import type { Env } from './discogs'
-import { SESSION_COOKIE, readCookie, unseal, type Session } from './session'
-import { authRoutes } from './routes/auth'
+import { hasToken } from './auth-header'
 import { proxyRoutes } from './routes/proxy'
 import { sellerRoutes } from './routes/sellers'
 import { ingestRoutes } from './routes/ingest'
+import { identityRoutes } from './routes/identity'
 
-type App = { Bindings: Env; Variables: { session: Session | null } }
-
-const app = new Hono<App>()
-
-/**
- * Decrypt the session cookie once per request. The token never leaves the
- * worker — routes read it from context, the browser only learns the username.
- */
-app.use('*', async (c, next) => {
-  const raw = readCookie(c.req.raw, SESSION_COOKIE)
-  const session = raw ? await unseal<Session>(raw, c.env.SESSION_KEY) : null
-  c.set('session', session)
-  await next()
-})
+const app = new Hono<{ Bindings: Env }>()
 
 app.get('/api/health', (c) =>
   c.json({
     ok: true,
-    discogsConfigured: Boolean(
-      c.env.DISCOGS_CONSUMER_KEY && c.env.DISCOGS_CONSUMER_SECRET,
-    ),
+    tokenConfigured: hasToken(c.env.DISCOGS_TOKEN),
     ingestConfigured: Boolean(c.env.INGEST_TOKEN),
   }),
 )
 
-app.get('/api/me', (c) => {
-  const session = c.get('session')
-  return c.json({ discogs: session ? { username: session.username } : null })
-})
-
-app.route('/api/discogs', authRoutes)
+app.route('/api/me', identityRoutes)
 app.route('/api/dg', proxyRoutes)
 app.route('/api/sellers', sellerRoutes)
 app.route('/api/listings', ingestRoutes)

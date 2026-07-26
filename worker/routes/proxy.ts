@@ -1,15 +1,17 @@
 import { Hono } from 'hono'
 import { DISCOGS_API, discogsFetch, type Env } from '../discogs'
-import type { Session } from '../session'
+import { hasToken } from '../auth-header'
 
 /**
  * Allow-listed passthrough to the Discogs API.
  *
- * An open proxy signed with your permanent token would let any page running on
- * your machine act as you — including deleting your collection. Only these
- * exact method/path shapes are forwarded.
+ * No session gates this any more — the token is a single machine-wide secret,
+ * so the allowlist is what stands between "the app can read your wantlist" and
+ * "anything on this machine can delete your collection". Only these exact
+ * method/path shapes are forwarded, and the Origin guard below refuses anyone
+ * but the app itself.
  */
-const ALLOWED: ReadonlyArray<{ method: RegExp; path: RegExp }> = [
+export const ALLOWED: ReadonlyArray<{ method: RegExp; path: RegExp }> = [
   { method: /^GET$/, path: /^\/oauth\/identity$/ },
   { method: /^GET$/, path: /^\/users\/[^/]+\/wants$/ },
   { method: /^(PUT|DELETE)$/, path: /^\/users\/[^/]+\/wants\/\d+$/ },
@@ -25,18 +27,23 @@ const ALLOWED: ReadonlyArray<{ method: RegExp; path: RegExp }> = [
   { method: /^GET$/, path: /^\/marketplace\/orders$/ },
 ]
 
-function isAllowed(method: string, path: string): boolean {
+export function isAllowed(method: string, path: string): boolean {
   return ALLOWED.some((r) => r.method.test(method) && r.path.test(path))
 }
 
-export const proxyRoutes = new Hono<{
-  Bindings: Env
-  Variables: { session: Session | null }
-}>()
+export const proxyRoutes = new Hono<{ Bindings: Env }>()
 
 proxyRoutes.all('/*', async (c) => {
-  const session = c.get('session')
-  if (!session) return c.json({ error: 'not authenticated with Discogs' }, 401)
+  if (!hasToken(c.env.DISCOGS_TOKEN)) {
+    return c.json({ error: 'DISCOGS_TOKEN not configured on the worker' }, 500)
+  }
+
+  // Requests without an Origin header (curl, the collector) are unaffected —
+  // this only stops another page in your browser from riding the proxy.
+  const origin = c.req.header('Origin')
+  if (origin && origin !== c.env.APP_ORIGIN) {
+    return c.json({ error: `origin not allowed: ${origin}` }, 403)
+  }
 
   const url = new URL(c.req.url)
   // Everything after the /api/dg mount point.
@@ -55,7 +62,6 @@ proxyRoutes.all('/*', async (c) => {
 
   const { res, rate } = await discogsFetch(
     c.env,
-    session,
     method,
     target,
     body === undefined ? undefined : { json: body },

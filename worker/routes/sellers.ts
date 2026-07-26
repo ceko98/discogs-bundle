@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { discogsJson, nowIso, type Env } from '../discogs'
-import type { Session } from '../session'
+import { hasToken } from '../auth-header'
 
 /**
  * Seller inventory sync + wantlist intersection.
@@ -32,10 +32,7 @@ interface InventoryPage {
   listings: InventoryListing[]
 }
 
-export const sellerRoutes = new Hono<{
-  Bindings: Env
-  Variables: { session: Session | null }
-}>()
+export const sellerRoutes = new Hono<{ Bindings: Env }>()
 
 sellerRoutes.get('/', async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -78,8 +75,9 @@ sellerRoutes.delete('/:username', async (c) => {
  * the next chunk — this is what keeps us under the subrequest cap.
  */
 sellerRoutes.post('/:username/sync', async (c) => {
-  const session = c.get('session')
-  if (!session) return c.json({ error: 'not authenticated with Discogs' }, 401)
+  if (!hasToken(c.env.DISCOGS_TOKEN)) {
+    return c.json({ error: 'DISCOGS_TOKEN not configured on the worker' }, 500)
+  }
 
   const username = c.req.param('username')
   const startPage = Number(c.req.query('page') ?? '1') || 1
@@ -94,7 +92,7 @@ sellerRoutes.post('/:username/sync', async (c) => {
       `/users/${encodeURIComponent(username)}/inventory` +
       `?status=For%20Sale&per_page=${PER_PAGE}&page=${page}`
 
-    const { data } = await discogsJson<InventoryPage>(c.env, session, 'GET', url)
+    const { data } = await discogsJson<InventoryPage>(c.env, 'GET', url)
     totalPages = data.pagination.pages
 
     const statements = data.listings.map((l) =>

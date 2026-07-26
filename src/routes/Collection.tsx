@@ -56,7 +56,7 @@ export default function Collection() {
   }, [collection.data, filter, sort])
 
   if (!username) {
-    return <p className="text-sm text-neutral-400">Connect Discogs above.</p>
+    return <p className="text-sm text-neutral-400">Set DISCOGS_TOKEN in .dev.vars.</p>
   }
 
   return (

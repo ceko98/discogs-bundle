@@ -8,15 +8,20 @@ Runs entirely on your machine. Nothing is deployed, nothing is pushed.
 
 ## Why there is a backend at all
 
-You asked whether this could be pure frontend with OAuth logins instead of pasted tokens.
-Logins: **yes**. Pure frontend: **no**, for two hard reasons:
+Discogs authentication is a **personal access token** (`Authorization: Discogs
+token=...`) — no app registration, no callback URL, no per-request signing. Verified
+2026-07-26: Discogs also returns `access-control-allow-origin: *`, so the browser could
+call `api.discogs.com` directly, writes included.
 
-- **Discogs uses OAuth 1.0a**, which signs every request with your app's *consumer
-  secret*. A secret in a browser bundle is a public secret.
-- **Discogs sends no reliable CORS headers**, so the browser cannot call it directly.
+There is still a small Cloudflare Worker (Hono) in front of it, for two reasons that have
+nothing to do with signing:
 
-So there is one small Cloudflare Worker (Hono) that holds the secret and signs requests.
-Spotify needs no proxy — it supports PKCE and CORS, so it is called straight from the page.
+- The token is configured once in `.dev.vars` and never has to reach page JavaScript.
+- The worker enforces a path allowlist (`worker/routes/proxy.ts`), so even something else
+  running on your machine can only hit the exact endpoints the app itself uses.
+
+Spotify needs no proxy at all — it supports PKCE and CORS, so it is called straight from
+the page with a public client id.
 
 ## The marketplace limitation, stated plainly
 
@@ -70,27 +75,21 @@ Why https at all: OAuth redirect URIs must be `https` for any named host; only t
 clear message if the certificate is missing, rather than silently serving an origin your
 dashboards do not know.
 
-### 3. Register the two apps
+### 3. Get a Discogs personal access token and register Spotify
 
-**Discogs** — <https://www.discogs.com/settings/developers> → Create an application.
-Callback URL, exactly:
+**Discogs** — <https://www.discogs.com/settings/developers> → **Generate new token**.
+That's the whole registration; there is no app, no callback URL to set.
 
-```
-https://spotify-discogs:5173/api/discogs/callback
-```
-
-**Spotify** — <https://developer.spotify.com/dashboard> → Create app.
-Redirect URI, exactly:
+**Spotify** — <https://developer.spotify.com/dashboard> → Create app. Redirect URI,
+exactly:
 
 ```
 https://spotify-discogs:5173/callback
 ```
 
-> Both go through Vite, which proxies `/api` to the worker. That matters for Discogs: the
-> session cookie is host-scoped, so it must be issued on the same host the page runs on —
-> a cookie set on `127.0.0.1:8787` is invisible to a page served from `spotify-discogs`.
-> Change the origin and you must change `APP_ORIGIN` + `DISCOGS_CALLBACK_URL` in
-> `wrangler.toml` and both dashboard entries to match.
+> Spotify still goes through Vite, which proxies `/api` to the worker. If you change the
+> app's origin, update `APP_ORIGIN` in `wrangler.toml` (it gates the worker's Origin check)
+> and the Spotify dashboard entry to match.
 
 ### 4. Configure
 
@@ -99,8 +98,9 @@ cp .dev.vars.example .dev.vars     # worker secrets
 cp .env.example .env.local         # spotify client id
 ```
 
-Fill `DISCOGS_CONSUMER_KEY` and `DISCOGS_CONSUMER_SECRET` in `.dev.vars`, and
-`VITE_SPOTIFY_CLIENT_ID` in `.env.local`. Generate the two random values with:
+Fill `DISCOGS_TOKEN` in `.dev.vars` with the token from step 3, and
+`VITE_SPOTIFY_CLIENT_ID` in `.env.local`. `INGEST_TOKEN` just needs any long random
+string — generate one with:
 
 ```bash
 node -e "console.log(crypto.randomUUID()+crypto.randomUUID())"
@@ -118,9 +118,9 @@ npm run dev
   Spotify will reject the redirect URI)
 - Worker API: <http://127.0.0.1:8787> (also reachable at `/api` through the app origin)
 
-Click **Connect Spotify** and **Connect Discogs** in the top bar. No tokens are pasted;
-the Discogs token is AES-GCM encrypted into an httpOnly cookie and never reaches page
-JavaScript.
+Click **Connect Spotify** in the top bar. Discogs needs no click — the top bar shows your
+Discogs username as soon as `DISCOGS_TOKEN` is valid; the token itself never reaches page
+JavaScript, it stays in the worker.
 
 ### 6. The offer collector (optional, needed for per-release offers)
 
@@ -180,10 +180,21 @@ the rest of that run. `CRATE_NO_FALLBACK=1` disables that and fails instead.
 ## Verify it works
 
 ```bash
-npm test          # 41 tests: OAuth 1.0a signing (RFC 5849 + RFC 2202 vectors),
-                  #           match scoring, marketplace parsing against a saved page
+npm test          # auth header + proxy allowlist, match scoring,
+                  # marketplace parsing against a saved page
 npm run typecheck
 npm run build
+```
+
+Once `DISCOGS_TOKEN` is set:
+
+```bash
+curl -s 127.0.0.1:8787/api/health   # -> {"ok":true,"tokenConfigured":true,...}
+curl -s 127.0.0.1:8787/api/me       # -> {"discogs":{"username":"<you>"}}
+
+# the allowlist and Origin guard both hold
+curl -s -X DELETE 127.0.0.1:8787/api/dg/users/<you>/collection/folders/1          # -> 403
+curl -s 127.0.0.1:8787/api/dg/users/<you>/wants -H 'Origin: https://evil.example' # -> 403
 ```
 
 Collector path, against the live site (opens a browser, hits Discogs once per page):
@@ -229,12 +240,11 @@ npm run db:query "DELETE FROM listings; DELETE FROM sellers;"
 ## Layout
 
 ```
-worker/            Cloudflare Worker (Hono) — the only thing holding secrets
-  oauth1.ts        OAuth 1.0a HMAC-SHA1 signing on WebCrypto (RFC-vector tested)
-  session.ts       AES-GCM sealed httpOnly session cookie
-  discogs.ts       Env bindings + signed fetch + rate-limit headers
-  routes/auth.ts   Three-leg Discogs OAuth handshake
-  routes/proxy.ts  Allow-listed passthrough to api.discogs.com
+worker/            Cloudflare Worker (Hono) — the only thing holding the token
+  auth-header.ts   Discogs personal-token auth header, token presence check
+  discogs.ts       Env bindings + authenticated fetch + rate-limit headers
+  routes/identity.ts GET /api/me — who the configured token belongs to
+  routes/proxy.ts  Allow-listed, Origin-checked passthrough to api.discogs.com
   routes/sellers.ts  Inventory sync (chunked) + wantlist intersection
   routes/ingest.ts   POST /api/listings/ingest (write) + GET /api/listings/release/:id
   db/schema.sql    sellers, listings, release_stats
@@ -250,7 +260,7 @@ src/               React SPA (Vite + Tailwind + TanStack Query)
   lib/match.ts     Spotify album → Discogs pressing scoring
   components/      OffersTable — collected offers for one release
   routes/          Library, Collection, Wantlist, BulkBuy, Sellers
-test/              vitest — oauth1 and match
+test/              vitest — auth header, proxy allowlist, and match
 ```
 
 ### Data cached in D1 (non-personal only)

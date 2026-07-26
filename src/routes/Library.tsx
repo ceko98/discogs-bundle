@@ -70,7 +70,7 @@ export default function Library() {
         </span>
         {!discogsUser && (
           <span className="text-xs text-amber-400">
-            Connect Discogs for wantlist adds and owned/wanted marks.
+            Set DISCOGS_TOKEN in .dev.vars for wantlist adds and owned/wanted marks.
           </span>
         )}
         {(wantlist.isFetching || collection.isFetching) && (

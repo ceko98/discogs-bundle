@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { getHealth, getMe, logout } from './lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { getHealth, getMe } from './lib/api'
 import * as spotify from './lib/spotify'
 import Library from './routes/Library'
 import Collection from './routes/Collection'
@@ -48,7 +48,6 @@ function SpotifyCallback() {
 }
 
 function ConnectionBar() {
-  const queryClient = useQueryClient()
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: getMe })
   const { data: health } = useQuery({ queryKey: ['health'], queryFn: getHealth })
   const [spotifyReady, setSpotifyReady] = useState(spotify.isLoggedIn())
@@ -88,26 +87,14 @@ function ConnectionBar() {
       {discogsUser ? (
         <span className="rounded bg-blue-900/40 px-2 py-1 text-blue-300">
           Discogs: {discogsUser}
-          <button
-            className="ml-2 underline decoration-dotted hover:text-blue-100"
-            onClick={async () => {
-              await logout()
-              await queryClient.invalidateQueries({ queryKey: ['me'] })
-            }}
-          >
-            log out
-          </button>
         </span>
-      ) : health?.discogsConfigured ? (
-        <a
-          className="rounded bg-blue-700 px-2 py-1 font-medium text-white hover:bg-blue-600"
-          href="/api/discogs/login"
-        >
-          Connect Discogs
-        </a>
+      ) : health?.tokenConfigured ? (
+        <span className="rounded bg-amber-900/40 px-2 py-1 text-amber-300">
+          DISCOGS_TOKEN set but identity check failed — verify it in .dev.vars
+        </span>
       ) : (
         <span className="rounded bg-amber-900/40 px-2 py-1 text-amber-300">
-          Set DISCOGS_CONSUMER_KEY / SECRET in .dev.vars
+          Set DISCOGS_TOKEN in .dev.vars
         </span>
       )}
     </div>

@@ -120,7 +120,7 @@ export default function MatchPanel({
           {busy ? 'Searching Discogs…' : 'Find CD editions on Discogs'}
         </button>
         {!discogsUser && (
-          <p className="text-[11px] text-amber-400">Connect Discogs to search and add.</p>
+          <p className="text-[11px] text-amber-400">Set DISCOGS_TOKEN in .dev.vars to search and add.</p>
         )}
         {strategyUsed && (
           <p className="text-[11px] text-neutral-500">matched via {strategyUsed}</p>
