@@ -41,7 +41,7 @@ proxyRoutes.all('/*', async (c) => {
   // Requests without an Origin header (curl, the collector) are unaffected —
   // this only stops another page in your browser from riding the proxy.
   const origin = c.req.header('Origin')
-  if (origin && origin !== c.env.APP_ORIGIN) {
+  if (origin && !c.env.ALLOWED_ORIGINS.includes(origin)) {
     return c.json({ error: `origin not allowed: ${origin}` }, 403)
   }
 

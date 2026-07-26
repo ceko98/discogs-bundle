@@ -1,14 +1,22 @@
 import { discogsAuthHeader } from './auth-header'
+// Type-only: these routes still know nothing about how the database is
+// implemented. server/ supplies a node:sqlite adapter shaped like D1.
+import type { D1Like } from '../server/d1-sqlite'
 
 export interface Env {
-  DB: D1Database
-  // Secrets — from .dev.vars locally.
+  DB: D1Like
+  /** Discogs personal access token. Read from the login Keychain at startup. */
   DISCOGS_TOKEN: string
+  /** Bearer for the ingest endpoint. Generated on first run, never displayed. */
   INGEST_TOKEN: string
-  // Plain vars — from wrangler.toml.
   DISCOGS_USER_AGENT: string
-  /** Expected browser Origin, checked by the proxy allowlist guard. */
-  APP_ORIGIN: string
+  /** Public Spotify client id, handed to the page by GET /api/config. */
+  SPOTIFY_CLIENT_ID: string
+  /**
+   * Browser Origins the proxy's guard accepts — computed at boot from the
+   * address actually bound, because the port is not guaranteed to be 5173.
+   */
+  ALLOWED_ORIGINS: readonly string[]
 }
 
 export const DISCOGS_API = 'https://api.discogs.com'

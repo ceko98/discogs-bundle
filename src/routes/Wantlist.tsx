@@ -289,8 +289,8 @@ export default function Wantlist() {
           </span>
         ) : (
           <span className="rounded bg-amber-900/40 px-2 py-1 text-xs text-amber-300">
-            Collector not running — start it with{' '}
-            <code className="font-mono">npm run collector</code>
+            Collector unavailable — it needs Google Chrome installed; run{' '}
+            <code className="font-mono">crate doctor</code> to check
           </span>
         )}
 

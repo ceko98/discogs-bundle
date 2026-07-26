@@ -1,6 +1,7 @@
-import { chromium, type BrowserContext, type Page } from 'playwright'
+import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import {
   BROWSER_MODE,
+  CHROME_CHANNEL,
   DISCOGS_ORIGIN,
   OFFSCREEN_POSITION,
   PROFILE_DIR,
@@ -15,10 +16,26 @@ import {
  * makes marketplace pages readable. Default mode is `hidden` — a genuine browser
  * whose window sits far off-screen. True headless is rejected by Cloudflare, and
  * an on-screen window is a popup in your face; off-screen is neither.
+ *
+ * It drives the Chrome already installed on the machine (`playwright-core`, no
+ * bundled browser), so installing this app never means downloading 150 MB of
+ * Chromium — and Discogs sees the same browser build as everyone else's.
  */
 
 let context: BrowserContext | null = null
 let contextMode: BrowserMode | null = null
+
+export class ChromeMissingError extends Error {
+  readonly chromeMissing = true
+  constructor(cause: string) {
+    super(
+      'cannot start Chrome — install Google Chrome (https://www.google.com/chrome/), ' +
+        'or set CRATE_CHROME_CHANNEL=chromium after `npx playwright install chromium`. ' +
+        `(${cause})`,
+    )
+    this.name = 'ChromeMissingError'
+  }
+}
 
 function launchArgs(mode: BrowserMode): string[] {
   const args = ['--disable-blink-features=AutomationControlled']
@@ -33,11 +50,18 @@ export async function getContext(mode: BrowserMode = BROWSER_MODE): Promise<Brow
   if (context && contextMode !== mode) await closeContext()
   if (context) return context
 
-  context = await chromium.launchPersistentContext(PROFILE_DIR, {
-    headless: mode === 'headless',
-    viewport: { width: 1400, height: 1000 },
-    args: launchArgs(mode),
-  })
+  try {
+    context = await chromium.launchPersistentContext(PROFILE_DIR, {
+      headless: mode === 'headless',
+      viewport: { width: 1400, height: 1000 },
+      args: launchArgs(mode),
+      ...(CHROME_CHANNEL ? { channel: CHROME_CHANNEL } : {}),
+    })
+  } catch (error: unknown) {
+    // A missing browser is the one launch failure the user can fix, so name it.
+    throw new ChromeMissingError(error instanceof Error ? error.message : 'launch failed')
+  }
+
   contextMode = mode
   context.on('close', () => {
     context = null

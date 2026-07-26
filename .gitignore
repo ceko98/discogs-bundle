@@ -1,8 +1,8 @@
 node_modules/
 dist/
-.wrangler/
+dist-cli/
+# Kept ignored on purpose: a token may still be sitting in a local copy.
 .dev.vars
-certs/
 *.local
 .DS_Store
 *.tsbuildinfo

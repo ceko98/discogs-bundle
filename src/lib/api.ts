@@ -318,7 +318,7 @@ async function collector<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new CollectorError(
       0,
-      'collector is not running — start it with `npm run collector`',
+      'the app stopped answering — check the terminal running `crate`',
     )
   }
 

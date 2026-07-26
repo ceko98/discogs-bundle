@@ -14,9 +14,10 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "types": ["@cloudflare/workers-types", "vite/client"]
+    "types": ["vite/client"]
   },
-  // Browser + worker code. Node-side files (collector/, vite.config.ts) live in
-  // tsconfig.node.json — different global environment.
-  "include": ["src", "worker", "test"]
+  // Browser code only. Everything that runs in Node — cli/, server/, worker/,
+  // collector/, test/ — lives in tsconfig.node.json, because merging the DOM and
+  // Node global environments into one program makes both of them wrong.
+  "include": ["src"]
 }

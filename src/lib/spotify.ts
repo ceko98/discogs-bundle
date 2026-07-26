@@ -2,8 +2,14 @@
  * Spotify Authorization Code with PKCE — entirely client-side.
  *
  * Unlike Discogs, Spotify supports CORS and PKCE, so no proxy is needed and
- * there is no client secret to leak. Note Spotify rejects "localhost" as a
- * redirect host: loopback URIs must use the explicit IPv4 literal 127.0.0.1.
+ * there is no client secret to leak.
+ *
+ * The client id arrives at runtime from `GET /api/config` rather than being
+ * baked in at build time: an installed copy of this app was built on somebody
+ * else's machine, while the id belongs to whoever is running it.
+ *
+ * Note Spotify rejects `localhost` and any alias of it as a redirect host —
+ * loopback URIs must use the explicit literal `http://127.0.0.1:PORT`.
  */
 
 const AUTHORIZE = 'https://accounts.spotify.com/authorize'
@@ -14,8 +20,31 @@ const SCOPES = 'user-library-read'
 const VERIFIER_KEY = 'spotify_verifier'
 const TOKEN_KEY = 'spotify_token'
 
-export const clientId = (import.meta.env['VITE_SPOTIFY_CLIENT_ID'] ?? '') as string
 export const redirectUri = `${window.location.origin}/callback`
+
+interface AppConfig {
+  spotifyClientId: string
+}
+
+/** Fetched once per page load, not per call. */
+let configPromise: Promise<AppConfig> | null = null
+
+function fetchConfig(): Promise<AppConfig> {
+  return fetch('/api/config')
+    .then((res) => (res.ok ? (res.json() as Promise<AppConfig>) : { spotifyClientId: '' }))
+    .catch(() => ({ spotifyClientId: '' }))
+}
+
+export function clientId(): Promise<string> {
+  // Under `npm run dev` there may be no API to ask, so .env.local still works.
+  const fromEnv = (import.meta.env['VITE_SPOTIFY_CLIENT_ID'] ?? '') as string
+  if (fromEnv) return Promise.resolve(fromEnv)
+
+  configPromise ??= fetchConfig()
+  return configPromise.then((c) => c.spotifyClientId)
+}
+
+export const isConfigured = async (): Promise<boolean> => (await clientId()).length > 0
 
 export interface StoredToken {
   access_token: string
@@ -42,8 +71,6 @@ export function clearToken(): void {
   localStorage.removeItem(TOKEN_KEY)
 }
 
-export const isConfigured = (): boolean => clientId.length > 0
-
 function randomString(length: number): string {
   const bytes = crypto.getRandomValues(new Uint8Array(length))
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'
@@ -61,11 +88,14 @@ async function challengeFor(verifier: string): Promise<string> {
 }
 
 export async function beginLogin(): Promise<void> {
+  const id = await clientId()
+  if (!id) throw new Error('Spotify is not configured — run `crate config`')
+
   const verifier = randomString(64)
   sessionStorage.setItem(VERIFIER_KEY, verifier)
 
   const params = new URLSearchParams({
-    client_id: clientId,
+    client_id: id,
     response_type: 'code',
     redirect_uri: redirectUri,
     scope: SCOPES,
@@ -84,7 +114,7 @@ export async function completeLogin(code: string): Promise<boolean> {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      client_id: clientId,
+      client_id: await clientId(),
       grant_type: 'authorization_code',
       code,
       redirect_uri: redirectUri,
@@ -115,7 +145,7 @@ async function refresh(token: StoredToken): Promise<StoredToken | null> {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      client_id: clientId,
+      client_id: await clientId(),
       grant_type: 'refresh_token',
       refresh_token: token.refresh_token,
     }),

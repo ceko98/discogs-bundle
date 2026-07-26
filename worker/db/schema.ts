@@ -1,6 +1,17 @@
--- Non-personal caches only. Your wantlist / Spotify library stay client-side.
--- All timestamps are ISO-8601 UTC strings, e.g. '2026-07-25T03:00:00Z'.
-
+/**
+ * The whole database, as a string.
+ *
+ * It lives in TypeScript rather than a .sql file so it travels inside the
+ * bundled CLI: there is no path to resolve at runtime and no file that can be
+ * missing from a published package. Every statement is `IF NOT EXISTS`, so this
+ * runs on every boot and doubles as the migration story for a cache that can be
+ * thrown away.
+ *
+ * Non-personal caches only — your wantlist and Spotify library stay
+ * client-side. All timestamps are ISO-8601 UTC strings, e.g.
+ * '2026-07-25T03:00:00.000Z'.
+ */
+export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS sellers (
   username        TEXT PRIMARY KEY,
   label           TEXT,
@@ -10,8 +21,9 @@ CREATE TABLE IF NOT EXISTS sellers (
   item_count      INTEGER
 );
 
--- Source-agnostic: both the official-API inventory walk (source='api') and the
--- browser extension (source='ext') upsert here. Readers never care which.
+-- Source-agnostic: the official-API inventory walk (source='api'), the local
+-- collector (source='scrape') and any extension (source='ext') all upsert here.
+-- Readers never care which.
 CREATE TABLE IF NOT EXISTS listings (
   listing_id       INTEGER PRIMARY KEY,
   seller           TEXT NOT NULL,
@@ -38,3 +50,4 @@ CREATE TABLE IF NOT EXISTS release_stats (
   currency      TEXT,
   fetched_at    TEXT NOT NULL
 );
+`

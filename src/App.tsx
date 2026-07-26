@@ -50,6 +50,11 @@ function SpotifyCallback() {
 function ConnectionBar() {
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: getMe })
   const { data: health } = useQuery({ queryKey: ['health'], queryFn: getHealth })
+  // The client id is served by the app now, so "is Spotify set up" is a query.
+  const { data: spotifyConfigured } = useQuery({
+    queryKey: ['spotify-config'],
+    queryFn: spotify.isConfigured,
+  })
   const [spotifyReady, setSpotifyReady] = useState(spotify.isLoggedIn())
 
   const discogsUser = me?.discogs?.username ?? null
@@ -71,7 +76,7 @@ function ConnectionBar() {
             disconnect
           </button>
         </span>
-      ) : spotify.isConfigured() ? (
+      ) : spotifyConfigured ? (
         <button
           className="rounded bg-green-700 px-2 py-1 font-medium text-white hover:bg-green-600"
           onClick={() => void spotify.beginLogin()}
@@ -80,7 +85,7 @@ function ConnectionBar() {
         </button>
       ) : (
         <span className="rounded bg-amber-900/40 px-2 py-1 text-amber-300">
-          Set VITE_SPOTIFY_CLIENT_ID in .env.local
+          Spotify not set up — run <code>crate config</code>
         </span>
       )}
 
@@ -90,11 +95,11 @@ function ConnectionBar() {
         </span>
       ) : health?.tokenConfigured ? (
         <span className="rounded bg-amber-900/40 px-2 py-1 text-amber-300">
-          DISCOGS_TOKEN set but identity check failed — verify it in .dev.vars
+          Discogs token stored but rejected — run <code>crate config</code>
         </span>
       ) : (
         <span className="rounded bg-amber-900/40 px-2 py-1 text-amber-300">
-          Set DISCOGS_TOKEN in .dev.vars
+          No Discogs token — run <code>crate config</code>
         </span>
       )}
     </div>
