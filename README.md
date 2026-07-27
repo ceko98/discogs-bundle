@@ -226,7 +226,7 @@ Formula/crate.rb   the Homebrew formula (copy it into your tap)
 
 ```bash
 npm version patch
-npm publish             # prepack runs the build
+npm publish             # prepare runs the build
 # then update Formula/crate.rb in your tap — that file explains how
 ```
 
