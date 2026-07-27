@@ -199,37 +199,6 @@ npm run collector:dump -- 249504   # overwrites collector/test/fixtures/sell-rel
 npm test
 ```
 
-### Layout
-
-```
-cli/               the `crate` command
-  credentials.ts   the login Keychain, via /usr/bin/security
-  main.ts          run / config / reset / collector login / doctor
-server/            the local host process
-  serve.ts         one port: built SPA + /api + /collector
-  d1-sqlite.ts     a D1-shaped adapter over node:sqlite
-  db.ts            where state lives; opens and migrates the cache
-worker/            the API (Hono) — the only thing holding the token
-  routes/proxy.ts    allow-listed, Origin-checked passthrough to api.discogs.com
-  routes/sellers.ts  inventory sync (chunked) + wantlist intersection
-  routes/ingest.ts   POST /api/listings/ingest + GET /api/listings/release/:id
-  db/schema.ts       sellers, listings, release_stats
-collector/         the real-browser scraper
-  src/parse.ts     ALL markup assumptions live here — fixture-tested
-  src/browser.ts   persistent Chrome profile, challenge/login detection
-  src/routes.ts    /collector — health, login, collect
-src/               the React SPA (Vite + Tailwind + TanStack Query)
-Formula/crate.rb   the Homebrew formula (copy it into your tap)
-```
-
-### Publishing a new version
-
-```bash
-npm version patch
-npm publish             # prepare runs the build
-# then update Formula/crate.rb in your tap — that file explains how
-```
-
 ## Not done yet
 
 - A whole-wantlist sweep. Collecting offers is per release, by choice.
