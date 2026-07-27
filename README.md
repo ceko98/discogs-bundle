@@ -83,14 +83,7 @@ The app then opens at <http://127.0.0.1:5173>, and you click **Connect Spotify**
 
 ## The offer collector
 
-Discogs **removed** the "all listings for release X" API years ago and will not restore it;
-registering an app does not unlock it — it is not a permission tier. The public API gives only
-aggregates per release (`num_for_sale`, `lowest_price`). And `www.discogs.com` sits behind a
-Cloudflare managed challenge (verified 2026-07-25: `curl https://www.discogs.com/robots.txt`
-→ `403`, `cf-mitigated: challenge`), so a plain server-side fetch cannot read a marketplace
-page at all.
-
-So per-release offers come from a real browser. Crate drives **the Google Chrome you already
+Per-release offers come from a real browser. Crate drives **the Google Chrome you already
 have installed**, under your own Discogs login, one release per click.
 
 ```bash
@@ -148,22 +141,6 @@ client-side and are never written to the database:
 | `release_stats` | `(249504, 37, 8.99, 'EUR', '2026-07-25T03:00:00.000Z')` |
 
 All timestamps are ISO-8601 UTC.
-
-## Why there is a local server at all
-
-Discogs authentication is a personal access token (`Authorization: Discogs token=...`), and
-Discogs returns `access-control-allow-origin: *` — so in principle the page could call
-`api.discogs.com` directly, writes included. Crate still puts a small local API in front of
-it, for two reasons that have nothing to do with signing:
-
-- Your token never reaches page JavaScript. It is read from the Keychain once and stays in
-  the process.
-- That API enforces a path allowlist, so even something else running on your machine can only
-  reach the exact endpoints the app itself uses — and an `Origin` check refuses every page but
-  Crate's own.
-
-Spotify needs no proxy at all: it supports PKCE and CORS, so it is called straight from the
-page with a public client id.
 
 ## Known limits
 
