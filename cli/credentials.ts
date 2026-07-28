@@ -41,11 +41,9 @@ export function readCredential(name: CredentialName): string | null {
   const override = process.env[ENV_OVERRIDE[name]]
   if (override) return override
 
-  const result = spawnSync(
-    SECURITY,
-    ['find-generic-password', '-s', SERVICE, '-a', name, '-w'],
-    { encoding: 'utf8' },
-  )
+  const result = spawnSync(SECURITY, ['find-generic-password', '-s', SERVICE, '-a', name, '-w'], {
+    encoding: 'utf8',
+  })
   // A missing item is the normal first-run state, not a failure.
   if (result.status !== 0) return null
 
@@ -79,11 +77,9 @@ export function writeCredential(name: CredentialName, value: string): void {
 
 /** Returns true when something was actually removed. */
 export function deleteCredential(name: CredentialName): boolean {
-  const result = spawnSync(
-    SECURITY,
-    ['delete-generic-password', '-s', SERVICE, '-a', name],
-    { encoding: 'utf8' },
-  )
+  const result = spawnSync(SECURITY, ['delete-generic-password', '-s', SERVICE, '-a', name], {
+    encoding: 'utf8',
+  })
   return result.status === 0
 }
 

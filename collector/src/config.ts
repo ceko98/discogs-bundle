@@ -24,8 +24,7 @@ export const PROFILE_DIR = profileDir()
  * (`npx playwright install chromium` first).
  */
 const rawChannel = process.env['CRATE_CHROME_CHANNEL'] ?? 'chrome'
-export const CHROME_CHANNEL: string | undefined =
-  rawChannel === 'chromium' ? undefined : rawChannel
+export const CHROME_CHANNEL: string | undefined = rawChannel === 'chromium' ? undefined : rawChannel
 
 /**
  * How the browser runs.

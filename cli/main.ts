@@ -248,8 +248,8 @@ async function commandConfig(options: Options): Promise<void> {
 }
 
 function commandReset(options: Options): void {
-  const removed = (['discogs-token', 'spotify-client-id', 'ingest-token'] as const).filter(
-    (name) => deleteCredential(name),
+  const removed = (['discogs-token', 'spotify-client-id', 'ingest-token'] as const).filter((name) =>
+    deleteCredential(name),
   )
   console.log(
     removed.length > 0
@@ -294,9 +294,7 @@ async function commandDoctor(): Promise<void> {
   console.log(`  cache database   ${dbPath()}${missing(dbPath())}`)
   console.log(`  browser profile  ${profileDir()}${missing(profileDir())}`)
   console.log(`  discogs token    ${discogsToken ? 'stored' : 'MISSING — run `crate config`'}`)
-  console.log(
-    `  spotify client   ${spotifyClientId ? 'stored' : 'not set — run `crate config`'}`,
-  )
+  console.log(`  spotify client   ${spotifyClientId ? 'stored' : 'not set — run `crate config`'}`)
   console.log(
     `  google chrome    ${
       existsSync(CHROME_APP) ? CHROME_APP : 'NOT FOUND — the offer collector needs it'
@@ -305,9 +303,7 @@ async function commandDoctor(): Promise<void> {
 
   if (discogsToken) {
     const check = await verifyDiscogsToken(discogsToken)
-    console.log(
-      `  discogs identity ${check.ok ? `✓ ${check.username}` : `✗ ${check.reason}`}`,
-    )
+    console.log(`  discogs identity ${check.ok ? `✓ ${check.username}` : `✗ ${check.reason}`}`)
   }
 
   const opened = openCrateDatabase()

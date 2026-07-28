@@ -41,10 +41,7 @@ const ENTITIES: Record<string, string> = {
 function decode(text: string): string {
   return text
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
-    .replace(
-      /&([a-z]+);/gi,
-      (whole, name: string) => ENTITIES[name.toLowerCase()] ?? whole,
-    )
+    .replace(/&([a-z]+);/gi, (whole, name: string) => ENTITIES[name.toLowerCase()] ?? whole)
 }
 
 function clean(text: string | undefined): string | null {
@@ -74,9 +71,7 @@ function parseRow(row: string, fallbackReleaseId: number): ScrapedListing | null
   const seller = clean(pick(row, /\/seller\/([^/"]+)\/profile/))
   if (!Number.isFinite(listingId) || listingId <= 0 || !seller) return null
 
-  const priceCurrency = clean(
-    pick(row, /<span class="price"[^>]*data-currency="([^"]+)"/),
-  )
+  const priceCurrency = clean(pick(row, /<span class="price"[^>]*data-currency="([^"]+)"/))
   const priceValue = toAmount(pick(row, /data-pricevalue="([^"]+)"/))
   const shippingValue = toAmount(pick(row, /class="item_shipping">\s*\+([^<]+)/))
 
@@ -85,10 +80,7 @@ function parseRow(row: string, fallbackReleaseId: number): ScrapedListing | null
   // at the first tag.
   const conditionBlock = pick(row, /class="item_condition">([\s\S]*?)<\/p>/) ?? ''
   const condition = clean(
-    pick(
-      conditionBlock,
-      /condition-label-mobile">Media:<\/span>[\s\S]*?<span>\s*([^<]+)/,
-    ),
+    pick(conditionBlock, /condition-label-mobile">Media:<\/span>[\s\S]*?<span>\s*([^<]+)/),
   )
 
   const releaseId =
@@ -113,8 +105,7 @@ function parseRow(row: string, fallbackReleaseId: number): ScrapedListing | null
 
 /** "1 – 125 of 125" → 125 shown, 125 total, so one page. */
 function parsePagination(html: string): { pageCount: number; itemCount: number | null } {
-  const total =
-    /class="pagination_total">\s*([\d,]+)\s*[–-]\s*([\d,]+)\s+of\s+([\d,]+)/.exec(html)
+  const total = /class="pagination_total">\s*([\d,]+)\s*[–-]\s*([\d,]+)\s+of\s+([\d,]+)/.exec(html)
   if (!total) return { pageCount: 1, itemCount: null }
 
   const num = (raw: string | undefined): number => Number((raw ?? '').replace(/,/g, ''))

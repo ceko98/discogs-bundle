@@ -1,10 +1,5 @@
 import { Hono } from 'hono'
-import {
-  ChromeMissingError,
-  currentMode,
-  ensureLogin,
-  hasSessionCookie,
-} from './browser'
+import { ChromeMissingError, currentMode, ensureLogin, hasSessionCookie } from './browser'
 import { ChallengedError, NeedsLoginError, collectRelease } from './collect'
 import { BROWSER_MODE, MAX_PAGES, PAGE_DELAY_MS, PROFILE_DIR } from './config'
 

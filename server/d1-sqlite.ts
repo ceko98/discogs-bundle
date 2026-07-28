@@ -135,12 +135,64 @@ export interface OpenDatabase {
   close(): void
 }
 
-/** Open (or create) a database file and apply a schema to it. */
-export function openDatabase(path: string, schemaSql: string): OpenDatabase {
+/**
+ * Throw away every table in the file.
+ *
+ * Only ever called on a cache whose contents can be re-fetched. Reading the
+ * table list from sqlite_master rather than naming tables keeps this honest when
+ * the schema gains or loses one.
+ */
+function dropEveryTable(db: DatabaseSync): void {
+  const rows = db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+    .all() as Array<{ name: string }>
+
+  for (const { name } of rows) {
+    // Table names come from sqlite_master, not from user input, but quote them
+    // anyway so an unusual name cannot change the shape of the statement.
+    db.exec(`DROP TABLE IF EXISTS "${name.replace(/"/g, '""')}"`)
+  }
+}
+
+/**
+ * Rebuild the file from scratch when it was written by a different schema.
+ *
+ * `CREATE TABLE IF NOT EXISTS` silently skips a table that already exists, so a
+ * schema that gained a column would otherwise leave an old file one query away
+ * from "no such column". Since every row here is re-fetchable, dropping is both
+ * simpler and safer than altering in place.
+ */
+function resetIfSchemaChanged(db: DatabaseSync, expectedVersion: number): void {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined
+  const found = row?.user_version ?? 0
+
+  if (found !== expectedVersion) {
+    dropEveryTable(db)
+  }
+
+  // PRAGMA does not accept a bound parameter, so the version is truncated to an
+  // integer rather than interpolated as given.
+  db.exec(`PRAGMA user_version = ${Math.trunc(expectedVersion)}`)
+}
+
+/**
+ * Open (or create) a database file and apply a schema to it.
+ *
+ * Pass `expectedVersion` for a cache that should be rebuilt rather than migrated
+ * when its shape changes. Omit it and the file is left alone.
+ */
+export function openDatabase(
+  path: string,
+  schemaSql: string,
+  expectedVersion?: number,
+): OpenDatabase {
   const db = new DatabaseSync(path)
   // WAL keeps the collector's writes from blocking the app's reads.
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
+  if (expectedVersion !== undefined) {
+    resetIfSchemaChanged(db, expectedVersion)
+  }
   db.exec(schemaSql)
   return { db: new SqliteD1(db), close: () => db.close() }
 }

@@ -24,7 +24,8 @@ export interface DiscogsReleaseLike {
   community?: { have?: number; want?: number }
 }
 
-const NOISE = 'deluxe|remaster(?:ed)?|expanded|edition|version|anniversary|reissue|bonus|explicit|mono|stereo'
+const NOISE =
+  'deluxe|remaster(?:ed)?|expanded|edition|version|anniversary|reissue|bonus|explicit|mono|stereo'
 
 /** Strip the noise labels Spotify carries but physical pressings rarely match on. */
 export function normalizeTitle(raw: string): string {
@@ -83,10 +84,7 @@ export function digitsOnly(value: string): string {
 }
 
 /** UPC-A (12 digits) and EAN-13 differ only by a leading zero. */
-export function barcodeMatches(
-  upc: string | undefined,
-  barcodes: string[] = [],
-): boolean {
+export function barcodeMatches(upc: string | undefined, barcodes: string[] = []): boolean {
   if (!upc) return false
   const target = digitsOnly(upc).replace(/^0+/, '')
   if (!target) return false
@@ -117,9 +115,7 @@ export function scoreCandidate(
   const titleScore = similarity(normalizeTitle(album.name), normalizeTitle(rawAlbum))
   const artistScore = Math.max(
     0,
-    ...album.artists.map((a) =>
-      similarity(normalizeArtist(a.name), normalizeArtist(rawArtist)),
-    ),
+    ...album.artists.map((a) => similarity(normalizeArtist(a.name), normalizeArtist(rawArtist))),
   )
 
   // Title and artist carry the weight; everything else only breaks ties.

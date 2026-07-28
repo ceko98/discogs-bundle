@@ -5,6 +5,7 @@ import { proxyRoutes } from './routes/proxy'
 import { sellerRoutes } from './routes/sellers'
 import { ingestRoutes } from './routes/ingest'
 import { identityRoutes } from './routes/identity'
+import { statsRoutes } from './routes/stats'
 
 const app = new Hono<{ Bindings: Env }>()
 
@@ -36,14 +37,13 @@ app.route('/api/me', identityRoutes)
 app.route('/api/dg', proxyRoutes)
 app.route('/api/sellers', sellerRoutes)
 app.route('/api/listings', ingestRoutes)
+app.route('/api/stats', statsRoutes)
 
 app.onError((err, c) => {
   console.error('worker error:', err)
   return c.json({ error: err.message }, 500)
 })
 
-app.notFound((c) =>
-  c.json({ error: `no route for ${c.req.method} ${c.req.path}` }, 404),
-)
+app.notFound((c) => c.json({ error: `no route for ${c.req.method} ${c.req.path}` }, 404))
 
 export default app

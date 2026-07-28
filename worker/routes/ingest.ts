@@ -96,13 +96,17 @@ ingestRoutes.post('/ingest', async (c) => {
   }
 
   // Remember every seller we saw so they surface in the sellers UI.
+  //
+  // This stamps last_seen_at, never last_synced_at: seeing one listing of a
+  // shop's inventory in a scrape is not the same as having walked it, and
+  // conflating the two made the Shops tab claim syncs that never happened.
   const sellers = [...new Set(parsed.data.listings.map((l) => l.seller))]
   await c.env.DB.batch(
     sellers.map((username) =>
       c.env.DB.prepare(
-        `INSERT INTO sellers (username, tracked, last_synced_at)
+        `INSERT INTO sellers (username, tracked, last_seen_at)
          VALUES (?, 0, ?)
-         ON CONFLICT(username) DO UPDATE SET last_synced_at = excluded.last_synced_at`,
+         ON CONFLICT(username) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
       ).bind(username, syncedAt),
     ),
   )
@@ -141,9 +145,7 @@ ingestRoutes.get('/release/:releaseId', async (c) => {
 
   const syncedAt = results.reduce(
     (latest: string | null, row) =>
-      latest === null || String(row['synced_at']) > latest
-        ? String(row['synced_at'])
-        : latest,
+      latest === null || String(row['synced_at']) > latest ? String(row['synced_at']) : latest,
     null,
   )
 

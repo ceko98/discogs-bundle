@@ -118,11 +118,7 @@ function buildApp(root: string): Hono<{ Bindings: Env }> {
  */
 export function allowedOrigins(port: number, tlsHost?: string): string[] {
   if (tlsHost) return [`https://${tlsHost}:${port}`]
-  return [
-    `http://127.0.0.1:${port}`,
-    `http://[::1]:${port}`,
-    `http://crate.localhost:${port}`,
-  ]
+  return [`http://127.0.0.1:${port}`, `http://[::1]:${port}`, `http://crate.localhost:${port}`]
 }
 
 function listen(
@@ -204,7 +200,6 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
 
   opened.close()
   throw new Error(
-    `no free port between ${first} and ${last} — stop whatever is using them, ` +
-      'or pass --port',
+    `no free port between ${first} and ${last} — stop whatever is using them, ` + 'or pass --port',
   )
 }

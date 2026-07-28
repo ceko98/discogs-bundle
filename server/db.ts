@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { SCHEMA_SQL } from '../worker/db/schema'
+import { CACHE_SCHEMA_VERSION, SCHEMA_SQL } from '../worker/db/schema'
 import { openDatabase, type OpenDatabase } from './d1-sqlite'
 
 /**
@@ -14,10 +14,7 @@ import { openDatabase, type OpenDatabase } from './d1-sqlite'
 
 /** Cache database directory. Safe to delete: it is rebuilt from Discogs on demand. */
 export function dataDir(): string {
-  return (
-    process.env['CRATE_DATA_DIR'] ??
-    join(homedir(), 'Library', 'Application Support', 'crate')
-  )
+  return process.env['CRATE_DATA_DIR'] ?? join(homedir(), 'Library', 'Application Support', 'crate')
 }
 
 export function dbPath(): string {
@@ -33,11 +30,12 @@ export function profileDir(): string {
 }
 
 /**
- * Open the cache, creating the directory and the schema if needed. Every
- * statement in the schema is `IF NOT EXISTS`, so this is the whole of what used
- * to be `npm run db:init` — nobody has to remember a setup step.
+ * Open the cache, creating the directory and the schema if needed. Nobody has to
+ * remember a setup step, and nobody has to run a migration either: a file left
+ * by an older schema is rebuilt from scratch, because everything in it can be
+ * fetched again.
  */
 export function openCrateDatabase(path = dbPath()): OpenDatabase {
   mkdirSync(dirname(path), { recursive: true })
-  return openDatabase(path, SCHEMA_SQL)
+  return openDatabase(path, SCHEMA_SQL, CACHE_SCHEMA_VERSION)
 }

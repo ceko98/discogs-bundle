@@ -1,17 +1,198 @@
+/*
+ * Crate's whole design system.
+ *
+ * Direction: an order desk. Deep ink ground, price-sticker yellow, and one
+ * light surface — the carbon-copy slip — where the app argues its thesis that
+ * one shipping fee should cover several records.
+ *
+ * Nothing outside the @theme block below may name a colour, a size or a font.
+ */
+
+/*
+ * Fonts are bundled, never fetched from a CDN: an installed copy of this app
+ * runs on someone else's machine and may have no network at all.
+ *
+ * IBM Plex Mono ships latin-only entry points, so it is imported directly.
+ * The two variable families only ship all-subset stylesheets, so their latin
+ * faces are declared by hand rather than pulling cyrillic and greek into the
+ * published tarball for an interface that is entirely latin.
+ */
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-600.css';
 @import 'tailwindcss';
+
+/* Declared after the imports because @import has to come first. */
+@font-face {
+  font-family: 'Archivo Narrow Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url('@fontsource-variable/archivo-narrow/files/archivo-narrow-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 700;
+  src: url('@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/*
+ * `static` so every token is emitted whether or not a utility references it
+ * yet. Tailwind's default is to tree-shake unused theme variables, which breaks
+ * the plain CSS further down this file and would silently drop a token the
+ * moment the last component using it changed.
+ */
+@theme static {
+  /*
+   * Surfaces. Five opaque values rather than one colour at four alphas: a card
+   * nested inside a card has to be visibly distinct, and stacked translucency
+   * stops being distinguishable by the second layer.
+   */
+  --color-ink-900: #0c0e12;
+  --color-ink-800: #12141a;
+  --color-ink-700: #1a1d25;
+  --color-ink-600: #262a34;
+  --color-ink-500: #3a404d;
+
+  /*
+   * Text on ink. Three tiers, and the third is a floor: --color-chalk-faint
+   * measures 4.9:1 on ink-800, so the dimmest text in the app still passes
+   * WCAG AA. Anything fainter is not allowed to carry words.
+   */
+  --color-chalk: #ecead3;
+  --color-chalk-muted: #a8aab3;
+  --color-chalk-faint: #7e828d;
+
+  /* Price-sticker yellow: the primary action, and the only accent. */
+  --color-sticker: #f2c230;
+  --color-sticker-dim: #8a6b14;
+
+  /* The carbon-copy slip — the one light surface in a dark app. */
+  --color-carbon: #f4f1de;
+  --color-carbon-line: #d9d3b8;
+  --color-carbon-ink: #2a2620;
+
+  /*
+   * A rubber stamp, not a text colour: --color-stamp is 3.6:1 on ink and fails
+   * AA, so it marks, borders and fills only. Error words use stamp-text.
+   */
+  --color-stamp: #c2412d;
+  --color-stamp-text: #e8836f;
+  --color-ok: #7fb069;
+
+  --font-display: 'Archivo Narrow Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  /* Desktop-only dense tool, so the body size sits below a marketing page's. */
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-display-sm: 1.375rem;
+  --text-display-sm--line-height: 1.5rem;
+  --text-display: 2rem;
+  --text-display--line-height: 2.125rem;
+  /* Reserved for the LANDED TOTAL figure and nothing else. */
+  --text-total: 2.75rem;
+  --text-total--line-height: 2.75rem;
+
+  /* A printed sticker has crisp corners. There is no larger radius. */
+  --radius-sm: 2px;
+  --radius-md: 4px;
+
+  /* Paper lifts off ink; everything else stays border-driven. */
+  --shadow-slip: 0 1px 0 rgb(0 0 0 / 0.5), 0 12px 24px -12px rgb(0 0 0 / 0.7);
+  --shadow-panel: 0 8px 20px -12px rgb(0 0 0 / 0.6);
+
+  /* A slip reads as a document, so it stops before a stretched div would. */
+  --container-slip: 34rem;
+}
 
 :root {
   color-scheme: dark;
 }
 
 body {
-  background-color: var(--color-neutral-950);
-  color: var(--color-neutral-100);
+  background-color: var(--color-ink-900);
+  color: var(--color-chalk);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Wide tables scroll inside their own container rather than making the whole
-   page scroll sideways. */
+/*
+ * One focus ring for the whole app, defined once so no component can strip it
+ * and forget to put anything back.
+ */
+*:focus-visible {
+  outline: 2px solid var(--color-sticker);
+  outline-offset: 2px;
+}
+
+/* Sticker yellow on carbon paper is 1.5:1 — invisible. The slip is
+   interactive, so it overrides the ring with its own ribbon colour. */
+.on-carbon *:focus-visible {
+  outline-color: var(--color-carbon-ink);
+}
+
+/*
+ * Wide tables scroll inside their own container rather than making the whole
+ * page scroll sideways. The right-edge fade is the only signal that there is
+ * more table off-screen.
+ */
 .table-scroll {
   overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.table-scroll:not(.is-scrolled-end) {
+  mask-image: linear-gradient(to right, black calc(100% - 3rem), transparent 100%);
+}
+
+/* The slip's signature edge: a tear-off perforation, not a border radius. */
+.slip-edge {
+  --slip-tooth: 7px;
+  mask-image: radial-gradient(
+    circle var(--slip-tooth) at bottom,
+    transparent calc(var(--slip-tooth) - 1px),
+    black var(--slip-tooth)
+  );
+  mask-size: calc(var(--slip-tooth) * 2.4) 100%;
+  mask-repeat: repeat-x;
+  mask-position: bottom;
+}
+
+/* Numbers in a ledger have to line up under each other. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

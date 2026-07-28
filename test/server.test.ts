@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase } from '../server/d1-sqlite'
 import { allowedOrigins, startServer, type RunningServer } from '../server/serve'
 import { SCHEMA_SQL } from '../worker/db/schema'
+import { buildBaskets, type ListingRow } from '../worker/lib/basket'
 
 /**
  * The pieces that used to be somebody else's problem: D1 was Cloudflare's, and
@@ -14,11 +15,104 @@ import { SCHEMA_SQL } from '../worker/db/schema'
 const SYNCED_AT = '2026-07-25T03:00:00.000Z'
 
 function tempDb() {
-  return openDatabase(
-    join(mkdtempSync(join(tmpdir(), 'crate-test-')), 'test.db'),
-    SCHEMA_SQL,
-  )
+  return openDatabase(join(mkdtempSync(join(tmpdir(), 'crate-test-')), 'test.db'), SCHEMA_SQL)
 }
+
+/**
+ * Proves the wiring, not the arithmetic: that the SQL, the pure basket builder
+ * and the JSON response actually meet. The maths itself is covered exhaustively
+ * and without a database in test/basket.test.ts.
+ */
+describe('the bulk-buy intersect, over a seeded cache', () => {
+  let opened: ReturnType<typeof tempDb>
+
+  beforeEach(() => {
+    opened = tempDb()
+  })
+  afterEach(() => {
+    opened.close()
+  })
+
+  async function seed(
+    rows: Array<{
+      seller: string
+      listing_id: number
+      release_id: number
+      price: number | null
+      shipping: number | null
+      currency?: string
+    }>,
+  ): Promise<void> {
+    for (const row of rows) {
+      await opened.db
+        .prepare(
+          `INSERT INTO listings
+             (listing_id, seller, release_id, title, price_value, price_currency,
+              shipping_value, source, synced_at)
+           VALUES (?,?,?,?,?,?,?,'api',?)`,
+        )
+        .bind(
+          row.listing_id,
+          row.seller,
+          row.release_id,
+          'A Record',
+          row.price,
+          row.currency ?? 'EUR',
+          row.shipping,
+          SYNCED_AT,
+        )
+        .run()
+    }
+  }
+
+  /** The same query the route runs, so the SQL itself is under test. */
+  async function intersect(ids: number[]) {
+    const placeholders = ids.map(() => '?').join(',')
+    const { results } = await opened.db
+      .prepare(
+        `SELECT l.seller, l.listing_id, l.release_id, l.title, l.price_value,
+                l.price_currency, l.shipping_value, l.condition, l.sleeve_condition,
+                l.ships_from, l.uri, l.source, l.synced_at
+         FROM listings l
+         WHERE l.release_id IN (${placeholders})`,
+      )
+      .bind(...ids)
+      .all()
+    return buildBaskets(results as unknown as ListingRow[], ids)
+  }
+
+  it('offers a shop holding two different wants, with a landed total', async () => {
+    await seed([
+      { seller: 'shop_a', listing_id: 1, release_id: 100, price: 10, shipping: 4 },
+      { seller: 'shop_a', listing_id: 2, release_id: 200, price: 20, shipping: 7 },
+    ])
+
+    const result = await intersect([100, 200])
+    expect(result.sellers).toHaveLength(1)
+    expect(result.sellers[0]?.wantCount).toBe(2)
+    expect(result.sellers[0]?.landedTotal).toBe(37)
+    expect(result.sellers[0]?.savings).toBe(4)
+  })
+
+  it('does not offer a shop holding two copies of one want', async () => {
+    await seed([
+      { seller: 'shop_a', listing_id: 1, release_id: 100, price: 10, shipping: 4 },
+      { seller: 'shop_a', listing_id: 2, release_id: 100, price: 12, shipping: 4 },
+    ])
+
+    const result = await intersect([100])
+    expect(result.sellers).toHaveLength(0)
+    expect(result.sellersConsidered).toBe(1)
+  })
+
+  it('reports how much of the wantlist the cache actually covers', async () => {
+    await seed([{ seller: 'shop_a', listing_id: 1, release_id: 100, price: 10, shipping: 4 }])
+
+    const result = await intersect([100, 200, 300])
+    expect(result.wantsRequested).toBe(3)
+    expect(result.wantsCovered).toBe(1)
+  })
+})
 
 describe('the D1-shaped SQLite adapter', () => {
   let opened: ReturnType<typeof tempDb>

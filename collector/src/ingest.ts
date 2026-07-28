@@ -17,9 +17,7 @@ export interface IngestSummary {
   sellers: number
 }
 
-export async function ingestListings(
-  listings: readonly ScrapedListing[],
-): Promise<IngestSummary> {
+export async function ingestListings(listings: readonly ScrapedListing[]): Promise<IngestSummary> {
   if (listings.length === 0) return { written: 0, sellers: 0 }
 
   const { origin, token } = ingestTarget()

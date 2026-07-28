@@ -78,10 +78,7 @@ function randomString(length: number): string {
 }
 
 async function challengeFor(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(verifier),
-  )
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
   let s = ''
   for (const b of new Uint8Array(digest)) s += String.fromCharCode(b)
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -188,6 +185,12 @@ export const isLoggedIn = (): boolean => readToken() !== null
 export interface SpotifyAlbum {
   id: string
   name: string
+  /**
+   * When you saved it. Spotify sends this on the page wrapper and it used to be
+   * dropped on the floor — but "what did I just add" is the actual way anyone
+   * enters a library of a few hundred albums. ISO-8601 UTC.
+   */
+  addedAt?: string
   release_date?: string
   total_tracks?: number
   images?: Array<{ url: string; width?: number; height?: number }>
@@ -208,6 +211,7 @@ interface SavedAlbumsPage {
  */
 export async function getSavedAlbums(
   onProgress?: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<SpotifyAlbum[]> {
   const token = await getAccessToken()
   if (!token) throw new Error('not logged in to Spotify')
@@ -216,14 +220,20 @@ export async function getSavedAlbums(
   let url: string | null = `${API}/me/albums?limit=50`
 
   while (url) {
+    // A 2,000-album library is 40 sequential pages; stop at the next boundary
+    // rather than walking the rest of them after the caller has gone away.
+    signal?.throwIfAborted()
     const res: Response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
+      signal,
     })
     if (!res.ok) {
       throw new Error(`Spotify /me/albums failed (${res.status}): ${await res.text()}`)
     }
     const page = (await res.json()) as SavedAlbumsPage
-    albums.push(...page.items.map((i) => i.album))
+    // added_at lives on the wrapper, not the album, so it has to be folded in
+    // here or it is lost.
+    albums.push(...page.items.map((i) => ({ ...i.album, addedAt: i.added_at })))
     onProgress?.(albums.length, page.total)
     url = page.next
   }

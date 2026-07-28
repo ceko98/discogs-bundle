@@ -1,9 +1,11 @@
 /**
  * Client gateway to the Worker. Discogs itself allows CORS and a plain personal
  * token needs no signing, so the browser *could* call it directly — the worker
- * stays in the loop anyway so the token lives only in .dev.vars, never in page
- * JavaScript, and so the path allowlist keeps limiting blast radius.
+ * stays in the loop anyway so the token lives only in the login Keychain, never
+ * in page JavaScript, and so the path allowlist keeps limiting blast radius.
  */
+
+import { acquire, observeRate } from './rate'
 
 export class ApiError extends Error {
   constructor(
@@ -15,17 +17,36 @@ export class ApiError extends Error {
   }
 }
 
-export const rateLimit = { remaining: Number.POSITIVE_INFINITY }
+/**
+ * The user changed their mind. Distinct from ApiError on purpose: stopping a
+ * three-minute walk yourself is not a failure, and must not be rendered as one.
+ */
+export class CancelledError extends Error {
+  constructor(message = 'cancelled') {
+    super(message)
+    this.name = 'CancelledError'
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: 'same-origin',
-    ...init,
-    headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  })
+  let res: Response
+  try {
+    res = await fetch(path, {
+      credentials: 'same-origin',
+      ...init,
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    })
+  } catch (error: unknown) {
+    // fetch rejects with an AbortError when a signal fires. Translate it once,
+    // here, so no caller has to know what shape an abort arrives in.
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new CancelledError()
+    }
+    throw error
+  }
 
   const text = await res.text()
   const body = text ? JSON.parse(text) : null
@@ -34,18 +55,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(res.status, body?.error ?? body?.message ?? res.statusText)
   }
 
-  const remaining = res.headers.get('X-Discogs-Ratelimit-Remaining')
-  if (remaining !== null) rateLimit.remaining = Number(remaining)
+  // Every route that spends the Discogs allowance echoes these back, not just
+  // the proxy — so the bucket sees inventory syncs too, which it used to miss.
+  const header = (name: string): number | null => {
+    const value = res.headers.get(name)
+    return value === null ? null : Number(value)
+  }
+  observeRate(header('X-Discogs-Ratelimit'), header('X-Discogs-Ratelimit-Remaining'))
 
   return body as T
-}
-
-/** Discogs allows 60 req/min. Back off before we get 429'd, not after. */
-async function respectRateLimit(): Promise<void> {
-  if (rateLimit.remaining <= 3) {
-    await new Promise((r) => setTimeout(r, 2000))
-    rateLimit.remaining = 10 // optimistic; the next response corrects it
-  }
 }
 
 // ---------------------------------------------------------------- session
@@ -87,8 +105,7 @@ export interface WantlistEntry {
   basic_information: BasicInformation
 }
 
-const dg = <T>(path: string, init?: RequestInit): Promise<T> =>
-  request<T>(`/api/dg${path}`, init)
+const dg = <T>(path: string, init?: RequestInit): Promise<T> => request<T>(`/api/dg${path}`, init)
 
 /**
  * Walks every page sequentially. Deliberately not parallel: Discogs rate-limits
@@ -98,14 +115,18 @@ async function paginate<T>(
   buildPath: (page: number) => string,
   pick: (page: Paginated<T>) => T[] | undefined,
   onProgress?: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<T[]> {
   const out: T[] = []
   let page = 1
   let pages = 1
 
   do {
-    await respectRateLimit()
-    const data = await dg<Paginated<T>>(buildPath(page))
+    // Checked per page rather than only inside fetch, so cancelling a 40-page
+    // walk stops at the next page boundary instead of finishing the walk.
+    signal?.throwIfAborted()
+    await acquire({ ...(signal ? { signal } : {}) })
+    const data = await dg<Paginated<T>>(buildPath(page), { signal })
     pages = data.pagination?.pages ?? 1
     out.push(...(pick(data) ?? []))
     onProgress?.(out.length, data.pagination?.items ?? out.length)
@@ -118,16 +139,19 @@ async function paginate<T>(
 export const getWantlist = (
   username: string,
   onProgress?: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<WantlistEntry[]> =>
   paginate<WantlistEntry>(
     (page) => `/users/${encodeURIComponent(username)}/wants?per_page=100&page=${page}`,
     (p) => p.wants,
     onProgress,
+    signal,
   )
 
 export const getCollection = (
   username: string,
   onProgress?: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<WantlistEntry[]> =>
   paginate<WantlistEntry>(
     (page) =>
@@ -135,6 +159,7 @@ export const getCollection = (
       `?per_page=100&page=${page}`,
     (p) => p.releases,
     onProgress,
+    signal,
   )
 
 export interface SearchResult {
@@ -154,10 +179,11 @@ export interface SearchResult {
 
 export async function searchReleases(
   params: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<SearchResult[]> {
-  await respectRateLimit()
+  await acquire({ ...(signal ? { signal } : {}) })
   const qs = new URLSearchParams(params).toString()
-  const data = await dg<{ results?: SearchResult[] }>(`/database/search?${qs}`)
+  const data = await dg<{ results?: SearchResult[] }>(`/database/search?${qs}`, { signal })
   return data.results ?? []
 }
 
@@ -169,9 +195,10 @@ export interface MarketplaceStats {
 
 export async function getMarketplaceStats(
   releaseId: number,
+  signal?: AbortSignal,
 ): Promise<MarketplaceStats> {
-  await respectRateLimit()
-  return dg<MarketplaceStats>(`/marketplace/stats/${releaseId}`)
+  await acquire({ ...(signal ? { signal } : {}) })
+  return dg<MarketplaceStats>(`/marketplace/stats/${releaseId}`, { signal })
 }
 
 export const addToWantlist = (username: string, releaseId: number, notes?: string) =>
@@ -187,15 +214,20 @@ export const removeFromWantlist = (username: string, releaseId: number) =>
 
 export interface TrackedSeller {
   username: string
+  /** Where their records ship from, derived from the listings themselves. */
   country: string | null
   tracked: number
+  /** Moves during a sync, so it is not proof the inventory was walked. */
   last_synced_at: string | null
+  /** Stamped only when a walk finished. This is the honest freshness signal. */
+  last_full_sync_at: string | null
+  /** Seen in a scrape, which is weaker than having been synced. */
+  last_seen_at: string | null
   item_count: number | null
   cached_listings: number
 }
 
-export const getSellers = (): Promise<{ sellers: TrackedSeller[] }> =>
-  request('/api/sellers')
+export const getSellers = (): Promise<{ sellers: TrackedSeller[] }> => request('/api/sellers')
 
 export const trackSeller = (username: string) =>
   request('/api/sellers', { method: 'POST', body: JSON.stringify({ username }) })
@@ -240,29 +272,117 @@ export interface SellerBasketItem {
   title: string | null
   price_value: number | null
   price_currency: string | null
+  shipping_value: number | null
   condition: string | null
   sleeve_condition: string | null
   ships_from: string | null
   uri: string | null
   source: string
   synced_at: string
+  /** Counts toward the totals; other copies of the same release do not. */
+  chosen: boolean
 }
 
+/** How much of the one-shipping-fee estimate is actually known. */
+export type ShippingBasis = 'max-quote' | 'partial' | 'unknown'
+
+/**
+ * One shop's basket. Every money field is nullable, and null means "cannot be
+ * worked out" rather than zero — see worker/lib/basket.ts for why.
+ */
 export interface SellerBasket {
   seller: string
-  count: number
-  subtotal: number
+  /** Distinct wanted releases. Not the number of listings. */
+  wantCount: number
+  listingCount: number
   currency: string | null
-  lastSyncedAt: string
+  currencies: string[]
+  mixedCurrency: boolean
+  missingPrice: number
+  itemsSubtotal: number | null
+  shippingOnce: number | null
+  shippingSeparate: number | null
+  shippingBasis: ShippingBasis
+  shippingKnownFor: number
+  landedTotal: number | null
+  separatelyTotal: number | null
+  savings: number | null
+  oldestSyncedAt: string
+  newestSyncedAt: string
   items: SellerBasketItem[]
 }
 
+export interface CacheStats {
+  sellers: number
+  listings: number
+  oldestSyncedAt: string | null
+  newestSyncedAt: string | null
+}
+
+export interface IntersectResult {
+  sellers: SellerBasket[]
+  matchedListings: number
+  wantsCovered: number
+  wantsRequested: number
+  sellersConsidered: number
+  cacheStats: CacheStats | null
+}
+
+// --------------------------------------------------------- market aggregates
+
+export interface ReleaseStatRow {
+  release_id: number
+  num_for_sale: number | null
+  lowest_price: number | null
+  currency: string | null
+  /** 1 when Discogs blocks sales, which is not the same as nobody selling. */
+  blocked_from_sale: number
+  fetched_at: string
+}
+
+export interface StatsReadResult {
+  stats: Record<number, ReleaseStatRow>
+  missing: number[]
+  stale: number[]
+}
+
+/** Local cache only — no network, so this is free and instant. */
+export const readReleaseStats = (
+  releaseIds: number[],
+  signal?: AbortSignal,
+): Promise<StatsReadResult> =>
+  request('/api/stats/read', {
+    method: 'POST',
+    body: JSON.stringify({ releaseIds }),
+    signal,
+  })
+
+export interface StatsRefreshResult {
+  fetched: ReleaseStatRow[]
+  failed: Array<{ releaseId: number; status: number; message: string }>
+  /** Still outstanding after this batch; loop while it is above zero. */
+  remaining: number
+}
+
+export const refreshReleaseStats = (
+  releaseIds: number[],
+  options: { limit?: number; maxAgeHours?: number } = {},
+  signal?: AbortSignal,
+): Promise<StatsRefreshResult> =>
+  request('/api/stats/refresh', {
+    method: 'POST',
+    body: JSON.stringify({ releaseIds, ...options }),
+    signal,
+  })
+
 export const intersectWantlist = (
   releaseIds: number[],
-): Promise<{ sellers: SellerBasket[]; matchedListings: number }> =>
+  signal?: AbortSignal,
+): Promise<IntersectResult> =>
   request('/api/sellers/intersect', {
     method: 'POST',
     body: JSON.stringify({ releaseIds }),
+    signal,
   })
 
 // ---------------------------------------------------------------- listings
@@ -316,10 +436,7 @@ async function collector<T>(path: string, init?: RequestInit): Promise<T> {
       headers: init?.body ? { 'Content-Type': 'application/json' } : {},
     })
   } catch {
-    throw new CollectorError(
-      0,
-      'the app stopped answering — check the terminal running `crate`',
-    )
+    throw new CollectorError(0, 'the app stopped answering — check the terminal running `crate`')
   }
 
   const text = await res.text()

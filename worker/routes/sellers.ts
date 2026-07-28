@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
-import { discogsJson, nowIso, type Env } from '../discogs'
+import { applyRateHeaders, discogsJson, nowIso, type Env, type RateInfo } from '../discogs'
 import { hasToken } from '../auth-header'
+import { buildBaskets, type ListingRow } from '../lib/basket'
 
 /**
  * Seller inventory sync + wantlist intersection.
@@ -36,7 +37,9 @@ export const sellerRoutes = new Hono<{ Bindings: Env }>()
 
 sellerRoutes.get('/', async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT s.username, s.country, s.tracked, s.last_synced_at, s.item_count,
+    // `label` is deliberately not selected: nothing has ever written it.
+    `SELECT s.username, s.country, s.tracked, s.last_synced_at, s.last_full_sync_at,
+            s.last_seen_at, s.item_count,
             (SELECT COUNT(*) FROM listings l WHERE l.seller = s.username) AS cached_listings
      FROM sellers s
      ORDER BY s.username`,
@@ -45,9 +48,7 @@ sellerRoutes.get('/', async (c) => {
 })
 
 sellerRoutes.post('/', async (c) => {
-  const body = await c.req
-    .json<{ username?: string }>()
-    .catch((): { username?: string } => ({}))
+  const body = await c.req.json<{ username?: string }>().catch((): { username?: string } => ({}))
   const username = body.username?.trim()
   if (!username) return c.json({ error: 'username required' }, 400)
 
@@ -86,14 +87,21 @@ sellerRoutes.post('/:username/sync', async (c) => {
   let page = startPage
   let totalPages = 1
   let written = 0
+  let lastRate: RateInfo | null = null
+  let totalItems: number | null = null
 
   while (page < startPage + MAX_PAGES_PER_CALL) {
     const url =
       `/users/${encodeURIComponent(username)}/inventory` +
       `?status=For%20Sale&per_page=${PER_PAGE}&page=${page}`
 
-    const { data } = await discogsJson<InventoryPage>(c.env, 'GET', url)
+    const { data, rate } = await discogsJson<InventoryPage>(c.env, 'GET', url)
     totalPages = data.pagination.pages
+    // The shop's whole inventory size, which Discogs reports on every page.
+    totalItems = data.pagination.items
+    // An inventory walk spends the same 60 req/min the browser is pacing itself
+    // against, so the last reading travels back with the response.
+    lastRate = rate
 
     const statements = data.listings.map((l) =>
       c.env.DB.prepare(
@@ -136,13 +144,40 @@ sellerRoutes.post('/:username/sync', async (c) => {
   }
 
   const done = page >= totalPages
-  await c.env.DB.prepare(
-    `INSERT INTO sellers (username, tracked, last_synced_at)
-     VALUES (?, 1, ?)
-     ON CONFLICT(username) DO UPDATE SET last_synced_at = excluded.last_synced_at`,
+
+  // Where this shop's records ship from, taken as the commonest value across the
+  // listings just written. Costs no extra request, and is a better proxy for
+  // postage than a profile's free-text location would be. COALESCE keeps a known
+  // country rather than letting a page of blanks erase it.
+  const shipsFrom = await c.env.DB.prepare(
+    `SELECT ships_from FROM listings
+     WHERE seller = ? AND ships_from IS NOT NULL
+     GROUP BY ships_from ORDER BY COUNT(*) DESC LIMIT 1`,
   )
-    .bind(username, syncedAt)
+    .bind(username)
+    .first<{ ships_from: string }>()
+
+  await c.env.DB.prepare(
+    `INSERT INTO sellers (username, tracked, last_synced_at, last_full_sync_at, country, item_count)
+     VALUES (?, 1, ?, ?, ?, ?)
+     ON CONFLICT(username) DO UPDATE SET
+       last_synced_at    = excluded.last_synced_at,
+       -- Only stamped when the walk finished, so an interrupted sync cannot
+       -- read as a complete one.
+       last_full_sync_at = COALESCE(excluded.last_full_sync_at, sellers.last_full_sync_at),
+       country           = COALESCE(excluded.country, sellers.country),
+       item_count        = COALESCE(excluded.item_count, sellers.item_count)`,
+  )
+    .bind(
+      username,
+      syncedAt,
+      done ? syncedAt : null,
+      shipsFrom?.ships_from ?? null,
+      totalItems ?? null,
+    )
     .run()
+
+  if (lastRate) applyRateHeaders(c.res.headers, lastRate)
 
   return c.json({
     username,
@@ -163,7 +198,16 @@ sellerRoutes.post('/intersect', async (c) => {
     .json<{ releaseIds?: number[] }>()
     .catch((): { releaseIds?: number[] } => ({}))
   const ids = (body.releaseIds ?? []).filter((n: number) => Number.isFinite(n))
-  if (ids.length === 0) return c.json({ sellers: [], matchedListings: 0 })
+  if (ids.length === 0) {
+    return c.json({
+      sellers: [],
+      matchedListings: 0,
+      wantsCovered: 0,
+      wantsRequested: 0,
+      sellersConsidered: 0,
+      cacheStats: null,
+    })
+  }
 
   const rows: Array<Record<string, unknown>> = []
   for (let i = 0; i < ids.length; i += IN_CHUNK) {
@@ -181,29 +225,23 @@ sellerRoutes.post('/intersect', async (c) => {
     rows.push(...results)
   }
 
-  const bySeller = new Map<string, Array<Record<string, unknown>>>()
-  for (const row of rows) {
-    const seller = String(row['seller'])
-    const list = bySeller.get(seller) ?? []
-    list.push(row)
-    bySeller.set(seller, list)
-  }
+  // All the arithmetic lives in a pure module so it can be tested without a
+  // database. This route is only SQL and JSON.
+  const result = buildBaskets(rows as unknown as ListingRow[], ids)
 
-  const sellers = [...bySeller.entries()]
-    .map(([seller, items]) => ({
-      seller,
-      count: items.length,
-      subtotal: items.reduce((sum, i) => sum + (Number(i['price_value']) || 0), 0),
-      currency: items[0]?.['price_currency'] ?? null,
-      lastSyncedAt: items.reduce(
-        (latest, i) =>
-          String(i['synced_at']) > latest ? String(i['synced_at']) : latest,
-        '',
-      ),
-      items,
-    }))
-    .filter((s) => s.count > 1)
-    .sort((a, b) => b.count - a.count)
+  // What the cache actually covers. Without it, "no shop holds two of your
+  // wants" is a dead end rather than something the user can act on.
+  const cacheStats = await c.env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM sellers)  AS sellers,
+            (SELECT COUNT(*) FROM listings) AS listings,
+            (SELECT MIN(synced_at) FROM listings) AS oldestSyncedAt,
+            (SELECT MAX(synced_at) FROM listings) AS newestSyncedAt`,
+  ).first<{
+    sellers: number
+    listings: number
+    oldestSyncedAt: string | null
+    newestSyncedAt: string | null
+  }>()
 
-  return c.json({ sellers, matchedListings: rows.length })
+  return c.json({ ...result, cacheStats })
 })

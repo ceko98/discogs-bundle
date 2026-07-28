@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { DISCOGS_API, discogsFetch, type Env } from '../discogs'
+import { applyRateHeaders, DISCOGS_API, discogsFetch, type Env } from '../discogs'
 import { hasToken } from '../auth-header'
 
 /**
@@ -56,9 +56,7 @@ proxyRoutes.all('/*', async (c) => {
 
   const target = `${DISCOGS_API}${path}${url.search}`
   const body =
-    method === 'PUT' || method === 'POST'
-      ? await c.req.json().catch(() => ({}))
-      : undefined
+    method === 'PUT' || method === 'POST' ? await c.req.json().catch(() => ({})) : undefined
 
   const { res, rate } = await discogsFetch(
     c.env,
@@ -68,15 +66,11 @@ proxyRoutes.all('/*', async (c) => {
   )
 
   const text = await res.text()
-  const headers: Record<string, string> = {
+  const headers = new Headers({
     'Content-Type': res.headers.get('Content-Type') ?? 'application/json',
-  }
+  })
   // Surface the rate-limit budget so the client can pace itself.
-  if (rate.limit !== null) headers['X-Discogs-Ratelimit'] = String(rate.limit)
-  if (rate.used !== null) headers['X-Discogs-Ratelimit-Used'] = String(rate.used)
-  if (rate.remaining !== null) {
-    headers['X-Discogs-Ratelimit-Remaining'] = String(rate.remaining)
-  }
+  applyRateHeaders(headers, rate)
 
   return new Response(text, { status: res.status, headers })
 })

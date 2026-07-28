@@ -102,10 +102,7 @@ export interface PageFetch {
   status: 'ok' | 'challenge' | 'login'
 }
 
-async function withPage<T>(
-  mode: BrowserMode,
-  fn: (page: Page) => Promise<T>,
-): Promise<T> {
+async function withPage<T>(mode: BrowserMode, fn: (page: Page) => Promise<T>): Promise<T> {
   const ctx = await getContext(mode)
   const page = await ctx.newPage()
   try {

@@ -39,6 +39,22 @@ export function readRateInfo(res: Response): RateInfo {
   }
 }
 
+/**
+ * Pass a rate reading back to the browser.
+ *
+ * The client paces itself against these headers, so every route that spends the
+ * 60 req/min budget has to report what it spent. Only the proxy used to, which
+ * left an inventory sync draining the whole allowance invisibly — the client
+ * then carried on at full speed and earned the 429.
+ */
+export function applyRateHeaders(headers: Headers, rate: RateInfo): void {
+  if (rate.limit !== null) headers.set('X-Discogs-Ratelimit', String(rate.limit))
+  if (rate.used !== null) headers.set('X-Discogs-Ratelimit-Used', String(rate.used))
+  if (rate.remaining !== null) {
+    headers.set('X-Discogs-Ratelimit-Remaining', String(rate.remaining))
+  }
+}
+
 export class DiscogsError extends Error {
   constructor(
     readonly status: number,

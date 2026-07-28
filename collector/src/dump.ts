@@ -17,8 +17,7 @@ if (!Number.isFinite(releaseId) || releaseId <= 0) {
   process.exit(1)
 }
 
-const outfile =
-  process.argv[3] ?? join(process.cwd(), 'collector/test/fixtures/sell-release.html')
+const outfile = process.argv[3] ?? join(process.cwd(), 'collector/test/fixtures/sell-release.html')
 
 const result = await fetchSellPage(releaseId, 1)
 mkdirSync(dirname(outfile), { recursive: true })
