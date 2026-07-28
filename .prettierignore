@@ -1,0 +1,11 @@
+dist/
+dist-cli/
+node_modules/
+package-lock.json
+
+# Captured samples of real Discogs markup. The parser is tested against exactly
+# what the site served, so reformatting them would change the thing under test.
+collector/test/fixtures/
+
+# Prose wraps for readers, not to a printWidth.
+*.md
