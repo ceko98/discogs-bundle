@@ -296,4 +296,27 @@ describe('starting the app', () => {
     expect(res.status).toBe(404)
     expect(res.headers.get('content-type')).toContain('application/json')
   })
+
+  /**
+   * The embed endpoint renders a page in a real browser, so only its front gate is
+   * exercised here — every case below is refused before any browser is launched,
+   * which is precisely why they are safe to assert in a unit test. The URL building
+   * and the HTML rewrite behind the gate are covered in embed-target.test.ts and
+   * embed-html.test.ts.
+   */
+  it.each([
+    ['no target', 'id=1'],
+    ['an unknown target', 'target=evil&id=1'],
+    ['a target differing only in case', 'target=Release&id=1'],
+    ['no id', 'target=release'],
+    ['a non-numeric id', 'target=release&id=abc'],
+    ['a negative id', 'target=release&id=-1'],
+    ['a fractional id', 'target=release&id=1.5'],
+  ])('refuses an embed request with %s', async (_label, query) => {
+    server = await startServer(options(45177))
+
+    const res = await fetch(`${server.origin}/collector/embed?${query}`)
+    expect(res.status).toBe(400)
+    expect(res.headers.get('content-type')).toContain('application/json')
+  })
 })

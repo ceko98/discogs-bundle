@@ -37,6 +37,29 @@ export class ChromeMissingError extends Error {
   }
 }
 
+/**
+ * The profile is open somewhere else — almost always a second `crate` already
+ * running, since one profile cannot be driven twice.
+ *
+ * Worth its own error because the advice is the opposite of ChromeMissingError's:
+ * Chrome is installed and working, and telling someone to install it sends them off
+ * to fix a thing that is not broken.
+ */
+export class ProfileBusyError extends Error {
+  readonly profileBusy = true
+  constructor() {
+    super(
+      'the collector browser profile is already open — another `crate` is probably ' +
+        'running, and one profile cannot be driven twice. Quit the other one and retry.',
+    )
+    this.name = 'ProfileBusyError'
+  }
+}
+
+function isProfileBusy(message: string): boolean {
+  return /already in use|Opening in existing browser session|SingletonLock/i.test(message)
+}
+
 function launchArgs(mode: BrowserMode): string[] {
   const args = ['--disable-blink-features=AutomationControlled']
   if (mode === 'hidden') {
@@ -58,8 +81,10 @@ export async function getContext(mode: BrowserMode = BROWSER_MODE): Promise<Brow
       ...(CHROME_CHANNEL ? { channel: CHROME_CHANNEL } : {}),
     })
   } catch (error: unknown) {
-    // A missing browser is the one launch failure the user can fix, so name it.
-    throw new ChromeMissingError(error instanceof Error ? error.message : 'launch failed')
+    const message = error instanceof Error ? error.message : 'launch failed'
+    // Two launch failures the user can actually fix, and they need opposite advice.
+    if (isProfileBusy(message)) throw new ProfileBusyError()
+    throw new ChromeMissingError(message)
   }
 
   contextMode = mode
@@ -112,25 +137,44 @@ async function withPage<T>(mode: BrowserMode, fn: (page: Page) => Promise<T>): P
   }
 }
 
+/** How long a navigation may take before we give up on the page entirely. */
+const NAVIGATION_TIMEOUT_MS = 60_000
+/** How long to wait for the interesting part to appear once the document is in. */
+const SELECTOR_TIMEOUT_MS = 15_000
+
+/**
+ * Load one Discogs page and return its rendered DOM.
+ *
+ * `waitFor` is a hint, not a requirement: the content is server-rendered, so this
+ * only gives a slow render a chance before we decide that what is there is all there
+ * is. A stale selector therefore costs a few seconds and never fails the fetch.
+ */
+export function fetchPage(
+  url: string,
+  waitFor: string | null,
+  mode: BrowserMode = BROWSER_MODE,
+): Promise<PageFetch> {
+  return withPage(mode, async (page) => {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS })
+    if (waitFor) {
+      await page.waitForSelector(waitFor, { timeout: SELECTOR_TIMEOUT_MS }).catch(() => undefined)
+    }
+    const html = await page.content()
+    return { html, url: page.url(), status: classify(html, page.url()) }
+  })
+}
+
 /** Load one marketplace page for a release and return its rendered DOM. */
 export function fetchSellPage(
   releaseId: number,
   pageNumber: number,
   mode: BrowserMode = BROWSER_MODE,
 ): Promise<PageFetch> {
-  return withPage(mode, async (page) => {
-    const url = sellPageUrl(releaseId, pageNumber)
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    // The listings table is server-rendered, but give a slow render a chance
-    // before deciding the page is empty.
-    await page
-      .waitForSelector('table#pjax_container, table.table_block, .marketplace-item', {
-        timeout: 15_000,
-      })
-      .catch(() => undefined)
-    const html = await page.content()
-    return { html, url: page.url(), status: classify(html, page.url()) }
-  })
+  return fetchPage(
+    sellPageUrl(releaseId, pageNumber),
+    'table#pjax_container, table.table_block, .marketplace-item',
+    mode,
+  )
 }
 
 /**

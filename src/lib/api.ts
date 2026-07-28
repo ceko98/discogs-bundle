@@ -201,6 +201,67 @@ export async function getMarketplaceStats(
   return dg<MarketplaceStats>(`/marketplace/stats/${releaseId}`, { signal })
 }
 
+export interface ReleaseTrack {
+  position?: string
+  title?: string
+  duration?: string
+  type_?: string
+}
+
+/**
+ * One edition, in full.
+ *
+ * Everything here comes from `/releases/:id`, which the proxy already allow-listed
+ * but the app never read — a search result carries a thin summary, and the tracklist,
+ * the format descriptions and the notes only exist on the release itself.
+ */
+export interface ReleaseDetail {
+  id: number
+  title: string
+  year?: number
+  country?: string
+  /** Discogs' own string — 'YYYY-MM-DD' or just 'YYYY'. Displayed, never parsed. */
+  released?: string
+  released_formatted?: string
+  notes?: string
+  formats?: Array<{ name: string; qty?: string; descriptions?: string[] }>
+  labels?: Array<{ name: string; catno?: string }>
+  images?: Array<{ uri?: string; uri150?: string }>
+  tracklist?: ReleaseTrack[]
+  community?: { have?: number; want?: number }
+  master_id?: number
+  uri?: string
+}
+
+export async function getRelease(releaseId: number, signal?: AbortSignal): Promise<ReleaseDetail> {
+  await acquire({ ...(signal ? { signal } : {}) })
+  return dg<ReleaseDetail>(`/releases/${releaseId}`, { signal })
+}
+
+export interface MasterVersion {
+  id: number
+  title?: string
+  format?: string
+  label?: string
+  catno?: string
+  country?: string
+  released?: string
+  thumb?: string
+}
+
+/** Every CD pressing of a master, for weighing an edition against its siblings. */
+export async function getMasterVersions(
+  masterId: number,
+  signal?: AbortSignal,
+): Promise<MasterVersion[]> {
+  await acquire({ ...(signal ? { signal } : {}) })
+  const data = await dg<{ versions?: MasterVersion[] }>(
+    `/masters/${masterId}/versions?format=CD&per_page=100`,
+    { signal },
+  )
+  return data.versions ?? []
+}
+
 export const addToWantlist = (username: string, releaseId: number, notes?: string) =>
   dg(`/users/${encodeURIComponent(username)}/wants/${releaseId}`, {
     method: 'PUT',
@@ -490,3 +551,16 @@ export interface CollectResult {
 
 export const collectOffers = (releaseId: number): Promise<CollectResult> =>
   collector('/collect', { method: 'POST', body: JSON.stringify({ releaseId }) })
+
+/** The three Discogs pages the collector will render for framing. */
+export type EmbedTarget = 'release' | 'marketplace' | 'versions'
+
+/**
+ * Where the iframe points.
+ *
+ * A URL rather than a fetch, because the iframe does the loading itself — which is
+ * also what makes the document same-origin, and therefore framable at all. `versions`
+ * takes a master id; the other two take a release id.
+ */
+export const embedPageUrl = (target: EmbedTarget, id: number): string =>
+  `/collector/embed?target=${target}&id=${id}`

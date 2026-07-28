@@ -19,6 +19,7 @@ import {
   SectionHeader,
   Select,
   Skeleton,
+  Stamp,
   TextInput,
   Toolbar,
 } from '../ui'
@@ -34,6 +35,16 @@ import MatchPanel from '../components/MatchPanel'
  */
 
 type SortKey = 'recent' | 'artist' | 'title'
+
+/**
+ * How tall the two panes are, in one place.
+ *
+ * The subtraction covers the connection bar, the activity strip, the nav and this
+ * screen's own toolbar. It is `lg:` only: below that breakpoint the grid collapses to
+ * a single column, and two stacked fixed-height scrollers inside a scrolling page is
+ * a trap rather than a layout.
+ */
+const PANE_HEIGHT = 'lg:h-[calc(100vh-11rem)]'
 
 /**
  * A normalized "artist|title" key for every release you own or want.
@@ -155,8 +166,12 @@ export default function Dig() {
           onRetry={() => void library.refetch()}
         />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
-          <ul className="border-ink-600 divide-ink-600 max-h-[calc(100vh-14rem)] divide-y overflow-y-auto rounded-sm border">
+        <div className="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+          {/* A rail, not a table: the list is now for picking an album quickly, and
+              the details it used to carry are in the panel that fills the rest. */}
+          <ul
+            className={`border-ink-600 divide-ink-600 max-h-[calc(100vh-14rem)] divide-y overflow-y-auto rounded-sm border lg:max-h-none ${PANE_HEIGHT}`}
+          >
             {albums.map((album) => {
               const key = albumKey(album)
               const likelyOwned = ownedKeys.has(key)
@@ -168,7 +183,14 @@ export default function Dig() {
                   <button
                     onClick={() => setSelectedId(isSelected ? null : album.id)}
                     aria-pressed={isSelected}
-                    className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
+                    aria-current={isSelected ? 'true' : undefined}
+                    // The artist and year no longer fit beside the title at this
+                    // width, and the panel says both — so they live here, where a
+                    // hover or a screen reader still reaches them.
+                    title={`${album.name} — ${album.artists.map((a) => a.name).join(', ')}${
+                      album.release_date ? ` (${album.release_date.slice(0, 4)})` : ''
+                    }`}
+                    className={`flex w-full items-center gap-2 px-2 py-1.5 text-left transition-colors ${
                       isSelected ? 'bg-ink-700' : 'hover:bg-ink-700'
                     }`}
                   >
@@ -189,21 +211,20 @@ export default function Dig() {
                       >
                         {album.name}
                       </span>
-                      <span className="text-chalk-muted block truncate text-xs">
+                      <span className="text-chalk-faint block truncate text-xs">
                         {album.artists.map((a) => a.name).join(', ')}
                       </span>
                     </span>
 
-                    <span className="flex shrink-0 items-center gap-1">
-                      {likelyOwned ? (
-                        <Badge tone="neutral">likely owned</Badge>
-                      ) : likelyWanted ? (
-                        <Badge tone="ok">likely wanted</Badge>
-                      ) : null}
-                      <span className="text-chalk-faint text-micro w-8 text-right">
-                        {album.release_date?.slice(0, 4)}
+                    {/* A stamp, not a badge: two words of badge text cannot share
+                        17rem with a title, and one glyph can. */}
+                    {(likelyOwned || likelyWanted) && (
+                      <span className="shrink-0">
+                        <Stamp tone={likelyOwned ? 'neutral' : 'ok'}>
+                          {likelyOwned ? 'own' : 'want'}
+                        </Stamp>
                       </span>
-                    </span>
+                    )}
                   </button>
                 </li>
               )
@@ -229,7 +250,10 @@ export default function Dig() {
             )}
           </ul>
 
-          <div className="lg:sticky lg:top-4 lg:self-start">
+          {/* Not sticky any more. The panel is a fixed-height pane that scrolls its
+              own contents, and a sticky element wrapping a tall iframe inside a page
+              that also scrolls is a scroll trap. */}
+          <div className="min-w-0">
             {selected ? (
               <MatchPanel
                 // Remounts on a different album, which is what clears the last
@@ -240,6 +264,7 @@ export default function Dig() {
                 wanted={wantedIds}
                 owned={ownedIds}
                 onClose={() => setSelectedId(null)}
+                heightClass={PANE_HEIGHT}
               />
             ) : (
               <p className="border-ink-600 text-chalk-faint rounded-sm border border-dashed p-4 text-xs">

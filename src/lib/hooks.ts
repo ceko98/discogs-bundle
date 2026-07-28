@@ -1,10 +1,16 @@
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import {
   getCollection,
+  getMarketplaceStats,
+  getMasterVersions,
   getMe,
+  getRelease,
   getWantlist,
   intersectWantlist,
   type IntersectResult,
+  type MarketplaceStats,
+  type MasterVersion,
+  type ReleaseDetail,
   type WantlistEntry,
 } from './api'
 import { getSavedAlbums, isLoggedIn, type SpotifyAlbum } from './spotify'
@@ -100,6 +106,41 @@ export function useSlips(releaseIds: number[]): UseQueryResult<IntersectResult> 
     queryFn: ({ signal }) => intersectWantlist(releaseIds, signal),
     enabled: releaseIds.length > 0,
     placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * One edition, in detail.
+ *
+ * `staleTime: Infinity` because a pressing's tracklist and catalogue number are
+ * settled history — nothing about them changes while you look at it. It also makes
+ * flipping back to a candidate you already opened instant.
+ */
+export function useRelease(releaseId: number | null): UseQueryResult<ReleaseDetail> {
+  return useQuery({
+    queryKey: ['release', releaseId],
+    queryFn: ({ signal }) => getRelease(Number(releaseId), signal),
+    enabled: releaseId !== null,
+    staleTime: Infinity,
+  })
+}
+
+/** What a copy costs today, which unlike the release itself does move. */
+export function useMarketplaceStats(releaseId: number | null): UseQueryResult<MarketplaceStats> {
+  return useQuery({
+    queryKey: ['marketplace-stats', releaseId],
+    queryFn: ({ signal }) => getMarketplaceStats(Number(releaseId), signal),
+    enabled: releaseId !== null,
+  })
+}
+
+/** Sibling CD pressings, for deciding whether this is the edition you want. */
+export function useMasterVersions(masterId: number | null): UseQueryResult<MasterVersion[]> {
+  return useQuery({
+    queryKey: ['master-versions', masterId],
+    queryFn: ({ signal }) => getMasterVersions(Number(masterId), signal),
+    enabled: masterId !== null,
+    staleTime: Infinity,
   })
 }
 
