@@ -12,7 +12,7 @@ yours is shared with anybody. macOS only, for now.
 
 ```
 brew tap ceko98/tap
-brew install crate
+brew install discogs-crate
 crate
 ```
 
@@ -27,7 +27,7 @@ that just opens the app.
 
 ```bash
 brew tap ceko98/tap
-brew install crate
+brew install discogs-crate
 ```
 
 **Without Homebrew** — any Node 22.13 or newer:

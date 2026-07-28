@@ -1,4 +1,4 @@
-# Homebrew formula for `crate`.
+# Homebrew formula for `discogs-crate`, which installs the `crate` command.
 #
 # It builds from the git repository over SSH, which means **the source repo can
 # be private**: Homebrew shells out to git, so whatever SSH key already lets you
@@ -8,7 +8,7 @@
 # The tap can be private too. Point `brew tap` at the clone URL explicitly:
 #
 #   brew tap ceko98/tap git@github.com:ceko98/homebrew-tap.git
-#   brew install crate
+#   brew install discogs-crate
 #
 # Whoever installs it needs read access to both repos with their own SSH key,
 # and an unlocked key in ssh-agent (Homebrew cannot answer a passphrase prompt
@@ -23,7 +23,7 @@
 #   sha256 "<shasum -a 256 of that tarball>"
 # and drop `npm ci` / `npm run build:artifacts` from install — a published
 # tarball already contains the built app.
-class Crate < Formula
+class DiscogsCrate < Formula
   desc "Find your Spotify albums on Discogs and buy several from one seller"
   homepage "https://github.com/ceko98/discogs-bundle"
   url "git@github.com:ceko98/discogs-bundle.git", using: :git, tag: "v0.1.0"
